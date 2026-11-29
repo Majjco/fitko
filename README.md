@@ -46,14 +46,15 @@ v tabuľke klienta a naopak, takže môže kľudne ďalej používať aj Excel.
   minulému týždňu. Pri cviku trend bloku (↑ ide hore / → stagnuje / ↓ klesá, únava), poznámky klienta
   aj trénera na klik, klik na cvik = graf váhy a objemu aj zo starších blokov.
 - Hore **súhrn**: tréningy tento týždeň, ranná váha s vývojom, fotky progresu (detail v bočnom paneli).
-- **+ Pridať týždeň** – vedľa posledného týždňa pribudne nový stĺpec predvyplnený návrhom
+- **„+“ za posledným týždňom** (Kópia alebo S progresom) – pribudne nový stĺpec predvyplnený návrhom
   (+5 % objemu, ak klient cvik zvládol a RPE nebolo nad plánom; pri vysokom RPE ponechá, pri
   2× nezvládnutých opakovaniach zníži váhu) alebo kópiou. Tréner prepisuje čísla, pridá alebo
   vynechá cvik a **Odoslať klientovi** zapíše celý týždeň do tabuľky (dátumy +7 dní).
   Rozpracovaný týždeň ostane uložený v prehliadači. Cieľ % a krok váhy pri cviku sa ukladajú do
   záložky „Fitko nastavenia“. Pravidlá: [`specs/002-next-week-suggestions/spec.md`](specs/002-next-week-suggestions/spec.md),
   panel: [`specs/003-coach-panel/spec.md`](specs/003-coach-panel/spec.md).
-- Svetlé bunky (plán, ktorý klient ešte necvičil) sa dajú upraviť priamo kliknutím.
+- Svetlé bunky (plán, ktorý klient ešte necvičil) sa dajú upraviť priamo kliknutím; necvičený týždeň sa dá
+  **upraviť** celý naraz alebo **vymazať** a pripraviť odznova.
 
 **Pridanie klienta:** klient v apke dá *Nastavenia → Skopírovať odkaz pre trénera* a pošle ho
 trénerovi. Tréner ho otvorí, prvýkrát sa prihlási (meno a heslo trénera) a klient pribudne do

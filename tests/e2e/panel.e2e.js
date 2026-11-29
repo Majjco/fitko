@@ -34,7 +34,7 @@ const days = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return i
   const cardA = await page.textContent('.ccard[data-a=open]:has-text("Marián")');
   assert(/klesá|klesajú/.test(cardA) && /nová|nové/.test(cardA), 'karta: pokles a nové poznámky');
   assert(cardA.includes('84,2'), 'karta: ranná váha');
-  assert((await page.textContent('.app-version')).includes('verzia 25'), 'panel ukazuje verziu 25');
+  assert((await page.textContent('.app-version')).includes('verzia 26'), 'panel ukazuje verziu 26');
   if (OUT) await page.screenshot({ path: `${OUT}/panel-clients.png` });
 
   // 3) panel klienta A
@@ -62,7 +62,8 @@ const days = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return i
   await page.click('.drawer [data-a=close-drawer]');
 
   // 4) nový týždeň
-  await page.click('[data-a=add-week]');
+  await page.click('[data-a=add-ask]');
+  await page.click('[data-a=add-week][data-m=suggest]');
   await page.waitForSelector('th.draft');
   assert((await page.textContent('th.draft')).includes('T3'), 'nový stĺpec T3');
   const v = (k) => page.inputValue(`#dr-${k}`);
@@ -118,7 +119,7 @@ const days = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return i
 
   // 7b) T3 je naplánovaný a ešte necvičený → Upraviť T3 na tej istej ploche
   assert((await page.textContent('.plan-hint')).includes('T3 je naplánovaný'), 'nápoveda: T3 naplánovaný, ešte necvičený');
-  await page.click('.toolbar [data-a=edit-week]');
+  await page.click('th.wk [data-a=edit-week]');
   await page.waitForSelector('th.draft');
   assert((await page.textContent('th.draft')).includes('T3 · úprava'), 'stĺpec T3 v úprave');
   assert(await page.locator('thead th.wk').count() === 2, 'T3 nie je zobrazený dvakrát');
@@ -142,7 +143,8 @@ const days = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return i
   // 9) klient so starým skriptom: nový cvik vypnutý
   await page.click('.ccard[data-a=open]:has-text("Peter")');
   await page.waitForSelector('table.g');
-  await page.click('[data-a=add-week]');
+  await page.click('[data-a=add-ask]');
+  await page.click('[data-a=add-week][data-m=suggest]');
   assert((await page.textContent('table.g')).includes('treba aktualizovať Apps Script'), 'starý skript: nový cvik vypnutý');
   await ctx.close();
 
@@ -161,7 +163,7 @@ const days = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return i
     await cp.fill('#lg-user', 'trener'); await cp.fill('#lg-pass', 'x'); await cp.click('button[type=submit]');
     await cp.click('.ccard[data-a=open]');
     await cp.waitForSelector('table.g');
-    await cp.click('.toolbar [data-a=edit-week]');
+    await cp.click('th.wk [data-a=edit-week]');
     await cp.waitForSelector('th.draft');
     const dl = await cp.textContent('tr:has(.exname:text("Deadlift")) td.draft');
     assert(dl.includes('doplnené z T2'), 'úprava T3: prázdny Deň 2 doplnený z T2');
@@ -173,6 +175,18 @@ const days = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return i
     const dlRow = ap && ap.rows.find((r) => r.day === 2 && r.fields.name === 'DEADLIFT');
     assert(ap.target === 3 && dlRow && dlRow.expect === '', 'Deň 2 zapísaný do T3 ako nové cviky');
     assert(rowOf(3, 2)[3] === 'DEADLIFT', 'T3 Deň 2 je v tabuľke');
+    // vymazať celý necvičený T3 → všetky PLANNED názvy prázdne, potom „+“ pripraví T3 odznova
+    await cp.click('th.wk [data-a=clear-week][data-w="3"]');
+    await cp.click('.modal [data-m="1"]');
+    await cp.waitForFunction(() => !document.querySelector('th.wk [data-a=clear-week][data-w="3"]'));
+    const clr = H.posts.filter((p) => p.op === 'applyWeek').pop();
+    assert(clr.target === 3 && clr.rows.length >= 4 && clr.rows.every((r) => r.fields.name === '' && r.expect), 'vymazať T3: všetky cviky s kontrolou názvu');
+    assert(rowOf(3, 1)[3] === '' && rowOf(3, 2)[3] === '', 'T3 je v tabuľke prázdny');
+    await cp.click('[data-a=add-ask]');
+    assert((await cp.textContent('.addpop')).includes('Kópia T2'), '„+“ ponúkne kópiu alebo progres');
+    await cp.click('[data-a=add-week][data-m=copy]');
+    await cp.waitForSelector('th.draft');
+    assert((await cp.textContent('th.draft')).includes('T3'), 'nový T3 ako kópia T2');
     await cx.close();
   }
 

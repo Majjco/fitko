@@ -332,3 +332,17 @@ button.tile:hover { border-color: var(--a1-line); }
   .snap .tile-v small { font-size: 12px; }
   .snap .tile .tchip { font-size: 11px; padding: 2px 6px; }
 }
+
+/* v26: „+“ za posledným týždňom, upraviť / vymazať pri necvičenom týždni */
+.g th.addcol, .g td.addcol { width: 64px; min-width: 64px; padding: 10px 8px; text-align: center; }
+.addwk { width: 42px; height: 42px; border-radius: 14px; background: linear-gradient(120deg, var(--a1), var(--a2)); color: var(--accent-ink); font-size: 26px; font-weight: 800; line-height: 1; box-shadow: 0 0 18px var(--glow); }
+.addwk:hover { filter: brightness(1.05); }
+.wkacts { display: flex; gap: 12px; margin-top: 4px; }
+.wkacts .link { font-size: 12px; }
+.pop.addpop { width: 260px; gap: 10px; }
+.addpop b { font-family: var(--disp); font-size: 22px; text-transform: uppercase; }
+.addpop .btn { min-height: 44px; font-size: 15px; width: 100%; }
+.addprog { display: flex; gap: 6px; }
+.addprog .btn { flex: 1; }
+.addprog select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 0 8px; font-size: 14px; font-weight: 700; }
+.addpop .hint { font-size: 12px; color: var(--muted); }

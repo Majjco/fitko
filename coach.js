@@ -253,6 +253,7 @@
     for (let k = d.weeks.length - 1; k >= 0; k--) if (weekHasEx(d.weeks[k])) return k;
     return -1;
   }
+  const weekStarted = (w) => w.days.some((x) => x.exercises.some((e) => hasAny(e.done)));
   const lastPlannedIdx = (d) => d.weeks.reduce((m, w, i) => (weekHasEx(w) ? i : m), -1);
 
   // Všetky záznamy cvikov chronologicky (pre „posledný výkon“ a návrh).
@@ -423,6 +424,32 @@
   function doneSignature(d, from) {
     const wi = d.weeks.findIndex((w) => w.n === from);
     return JSON.stringify([d.weeks[wi - 1], d.weeks[wi]].filter(Boolean).map((w) => w.days.map((x) => x.exercises.map((e) => [e.col, e.name, e.done]))));
+  }
+
+  async function clearWeek(c, n) {
+    const d = dataOf(c.id);
+    const w = d && d.weeks.find((x) => x.n === n);
+    if (!w || state.busy.clear) return;
+    if (weekStarted(w)) { toast(`T${n} už klient cvičil – vymazať sa nedá`); return; }
+    const rows = [];
+    for (const day of w.days) for (const e of day.exercises) rows.push({ day: day.n, col: e.col, expect: e.name, fields: { name: '', sets: '', weight: '', rpe: '', note: '' } });
+    if (!rows.length) return;
+    if (!(await confirmBox(`Vymazať celý plán T${n}? Zmaže sa ${rows.length} ${plural(rows.length, 'cvik', 'cviky', 'cvikov')} – dni a dátumy ostanú, týždeň potom pripravíš odznova.`, 'Vymazať', 'Nechať'))) return;
+    if (!d.settings) { toast('Na vymazanie treba aktualizovať Apps Script klienta'); return; }
+    state.busy.clear = true;
+    render();
+    try {
+      const out = await apiPost(c, { op: 'applyWeek', from: n, target: n, rows });
+      if (!out.ok) throw new Error(out.error || 'Chyba skriptu');
+      const failed = (out.results || []).filter((x) => !x.ok).length;
+      await loadClient(c, true);
+      toast(failed ? `T${n}: ${failed} ${plural(failed, 'cvik sa nevymazal', 'cviky sa nevymazali', 'cvikov sa nevymazalo')} (tabuľka sa medzitým zmenila)` : `T${n} je prázdny – môžeš ho pripraviť odznova`);
+    } catch (err) {
+      toast('Nepodarilo sa vymazať: ' + err.message);
+    } finally {
+      state.busy.clear = false;
+      render();
+    }
   }
 
   async function sendDraft(c, retry) {
@@ -746,12 +773,8 @@
     const lpW = lp >= 0 ? d.weeks[lp] : null;
     const unstarted = lpW && !lpW.days.some((x) => x.exercises.some((e) => hasAny(e.done)));
     const who = esc(((d.title || '').trim().split(/\s+/)[0]) || 'klient');
-    let actions = '';
-    if (!dr && lpW) {
-      actions = unstarted
-        ? `<button class="btn add-week" data-a="edit-week" data-w="${lpW.n}">Upraviť T${lpW.n}</button><button class="btn ghost add-week" data-a="add-week">+ Pridať týždeň ${nextN}</button>`
-        : `<button class="btn add-week" data-a="add-week">+ Pridať týždeň ${nextN}</button>`;
-    }
+    const actions = '';
+    void nextN;
     const tb = `<div class="toolbar"><div class="legend">
         ${!dr && unstarted ? `<div class="plan-hint"><b>T${lpW.n} je naplánovaný</b> – ${who} ho ešte necvičil.</div>` : ''}</div>
       ${actions}</div>`;
@@ -930,12 +953,16 @@
     const srcDates = srcWeek ? srcWeek.days.map((x) => x.date).filter(Boolean) : [];
     const draftRange = !srcDates.length ? '' : dr && dr.edit ? weekRange(srcWeek) : `${formatDate(isoPlus(srcDates[0], 7), false)} – ${formatDate(isoPlus(srcDates[srcDates.length - 1], 7), false)}`;
     const st = settingsOf(d);
-    const head = `<thead><tr><th class="exc">Cvik</th>${cols.map(({ w, wi }) => `<th class="wk ${wi === curIdx ? 'cur' : ''}"><b>T${w.n}</b>${esc(weekRange(w))}${wi === curIdx ? ' · teraz' : wi > curIdx ? ' · naplánovaný' : ''}${!dr && wi === lpIdx && lpUnstarted ? ` <button class="link" data-a="edit-week" data-w="${w.n}">upraviť</button>` : ''}</th>`).join('')}
+    void lpUnstarted;
+    const nextN = lpIdx >= 0 ? expectedTarget(d, lpIdx) : null;
+    const wkActs = (w) => (!dr && !weekStarted(w) ? `<span class="wkacts"><button class="link" data-a="edit-week" data-w="${w.n}">upraviť</button><button class="link muted" data-a="clear-week" data-w="${w.n}">vymazať</button></span>` : '');
+    const head = `<thead><tr><th class="exc">Cvik</th>${cols.map(({ w, wi }) => `<th class="wk ${wi === curIdx ? 'cur' : ''}"><b>T${w.n}</b>${esc(weekRange(w))}${wi === curIdx ? ' · teraz' : wi > curIdx ? ' · naplánovaný' : ''}${wkActs(w)}</th>`).join('')}
+      ${!dr && nextN ? `<th class="addcol"><button class="addwk" data-a="add-ask" aria-label="Pridať týždeň ${nextN}" title="Pridať týždeň ${nextN}">+</button></th>` : ''}
       ${dr ? `<th class="draft"><div class="draft-head"><b>T${target} · ${dr.edit ? 'úprava' : 'nový'}</b><span>${esc(draftRange)}</span>
         <div class="seg" role="group" aria-label="Predvyplnenie"><button class="${dr.mode === 'copy' ? 'on' : ''}" data-a="mode" data-m="copy">${dr.edit ? 'Plán' : `Kópia T${dr.from}`}</button><button class="${dr.mode === 'suggest' ? 'on' : ''}" data-a="mode" data-m="suggest">Návrh</button></div>
         ${dr.mode === 'suggest' ? `<label class="pct">cieľ objemu <select id="dr-pct" data-pct="1">${PCT_OPTIONS.map((v) => `<option value="${v}" ${Number(st.pct) === v ? 'selected' : ''}>+${String(v).replace('.', ',')} %</option>`).join('')}</select></label>` : ''}
       </div></th>` : ''}</tr></thead>`;
-    const nCols = cols.length + 1 + (dr ? 1 : 0);
+    const nCols = cols.length + 2; // + stĺpec nového týždňa alebo „+“
     const body = model.days.map((dayN) => {
       const rows = model.rows.filter((r) => r.day === dayN);
       const latest = rows.map((r) => r.cells[allCols[allCols.length - 1].w.n]).find(Boolean);
@@ -958,7 +985,7 @@
           <div class="exmeta"><span>${esc(prettySets(latestCell.e.planned.sets))}${latestCell.e.planned.rpe ? ' · RPE ' + esc(prettyNum(latestCell.e.planned.rpe)) : ''}</span>${!dr && sx.tip ? `<span class="tip ${sx.tip[0]}" title="${esc(sx.tip[2])}">${esc(sx.tip[1])}</span>` : ''}</div>
           ${t.why && t.kind !== 'none' ? `<div class="why2">${esc(t.why)}</div>` : ''}</th>
           ${cols.map((col, i) => cellHtml(r, col, cols[i - 1])).join('')}
-          ${dr ? (dRow ? draftCell(d, dr, dRow) : '<td class="draft none"></td>') : ''}</tr>`;
+          ${dr ? (dRow ? draftCell(d, dr, dRow) : '<td class="draft none"></td>') : '<td class="addcol"></td>'}</tr>`;
       }).join('');
       if (dr) {
         out += (dr.extra || []).filter((x) => x.day === dayN).map((x) => {
@@ -1011,7 +1038,20 @@
     const d = c && dataOf(c.id);
     if (!d || state.view !== 'client' || !state.cred.pass) return '';
     let out = '';
-    if (state.pop) {
+    if (state.pop && state.pop.kind === 'add') {
+      const p = state.pop;
+      const lp = lastPlannedIdx(d);
+      const st = settingsOf(d);
+      if (lp >= 0) {
+        const from = d.weeks[lp].n, n = expectedTarget(d, lp);
+        out += `<div class="pop addpop" style="top:${Math.round(p.top)}px;left:${Math.round(p.left)}px" role="dialog" aria-label="Pridať týždeň">
+          <b>Pridať T${n}</b>
+          <button class="btn ghost" data-a="add-week" data-m="copy">Kópia T${from}</button>
+          <div class="addprog"><button class="btn" data-a="add-week" data-m="suggest">S progresom</button>
+            <select id="add-pct" aria-label="Cieľ objemu">${PCT_OPTIONS.map((v) => `<option value="${v}" ${Number(st.pct) === v ? 'selected' : ''}>+${String(v).replace('.', ',')} %</option>`).join('')}</select></div>
+          <span class="hint">S progresom: váhy a opakovania sa prepočítajú podľa výkonov v T${from}.</span></div>`;
+      }
+    } else if (state.pop) {
       const p = state.pop;
       const r = rowByKey(d, p.r);
       const cell = r && r.cells[p.w];
@@ -1200,7 +1240,7 @@
     const p = state.pop;
     const el = p && layer.querySelector('.pop');
     if (!el) return;
-    const sel = p.kind === 'cell' ? `[data-a=cell][data-r="${CSS.escape(p.r)}"][data-w="${p.w}"]` : `[data-a=note][data-r="${CSS.escape(p.r)}"][data-w="${p.w}"]`;
+    const sel = p.kind === 'add' ? '[data-a=add-ask]' : p.kind === 'cell' ? `[data-a=cell][data-r="${CSS.escape(p.r)}"][data-w="${p.w}"]` : `[data-a=note][data-r="${CSS.escape(p.r)}"][data-w="${p.w}"]`;
     const anchor = app.querySelector(sel);
     if (!anchor) return;
     const pos = popAt(anchor, p.kind);
@@ -1302,11 +1342,17 @@
         if (gw) gw.scrollLeft = gw.scrollWidth;
         break;
       }
+      case 'add-ask': state.pop = { kind: 'add', ...popAt(t, 'add') }; render(); break;
+      case 'clear-week': await clearWeek(c, Number(t.dataset.w)); break;
       case 'add-week': {
         const d = dataOf(c.id);
         const lp = lastPlannedIdx(d);
         if (lp < 0) break;
-        putDraft(c, { sheet: d.sheet, from: d.weeks[lp].n, mode: 'suggest', rows: {}, extra: [] });
+        const mode = t.dataset.m === 'copy' ? 'copy' : 'suggest';
+        const sel = document.getElementById('add-pct');
+        if (mode === 'suggest' && sel && Number(sel.value) !== Number(settingsOf(d).pct)) saveSetting(c, 'progres_percent', Number(sel.value));
+        state.pop = null;
+        putDraft(c, { sheet: d.sheet, from: d.weeks[lp].n, mode, rows: {}, extra: [] });
         render();
         const gw = app.querySelector('.gridwrap');
         if (gw) gw.scrollLeft = gw.scrollWidth;
