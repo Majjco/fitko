@@ -767,7 +767,9 @@
       const out = await apiPost(c, { op: 'plan', week: weekN, day: dayN, col, expect: e.name, fields });
       if (!out.ok) throw new Error(out.error);
       Object.assign(e.planned, fields);
+      const p0 = state.pop;
       state.pop = null;
+      setTimeout(() => focusPopAnchor(p0), 0);
       toast('Uložené do tabuľky ✓');
     } catch (err) {
       toast('Neuložené: ' + err.message);
@@ -1582,7 +1584,7 @@
   document.addEventListener('keydown', (e) => {
     if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('notebtn')) { e.preventDefault(); handle('note', e.target); return; }
     if ((e.key === 'Enter' || e.key === ' ') && e.target.getAttribute && e.target.getAttribute('role') === 'button' && e.target.dataset.a) { e.preventDefault(); handle(e.target.dataset.a, e.target); return; }
-    if (e.key === 'Escape' && (state.pop || state.drawer)) { const wasDrawer = Boolean(state.drawer); state.pop = null; state.drawer = null; render(); if (wasDrawer) focusOpener(); }
+    if (e.key === 'Escape' && (state.pop || state.drawer)) { const wasDrawer = Boolean(state.drawer); const p0 = state.pop; state.pop = null; state.drawer = null; render(); if (wasDrawer) focusOpener(); else focusPopAnchor(p0); }
     // Tab v zásuvke ostáva v nej
     if (e.key === 'Tab' && state.drawer) {
       const dw = layer.querySelector('.drawer');
@@ -1600,6 +1602,11 @@
     handle(t.dataset.a, t);
   });
 
+  function focusPopAnchor(p) {
+    if (!p) return;
+    const el = p.kind === 'add' ? app.querySelector('[data-a=add-ask]') : app.querySelector(`[data-a="${p.kind === 'cell' ? 'cell' : 'note'}"][data-r="${CSS.escape(p.r)}"][data-w="${p.w}"]`);
+    if (el) el.focus();
+  }
   function focusDrawer() { const dw = layer.querySelector('.drawer'); if (dw) dw.focus(); }
   // po zatvorení zásuvky vráť fokus na prvok, ktorý ju otvoril (po prekreslení je to nový prvok)
   function focusOpener() {
@@ -1641,7 +1648,7 @@
         if (el) el.focus();
         break;
       }
-      case 'pop-close': state.pop = null; render(); break;
+      case 'pop-close': { const p0 = state.pop; state.pop = null; render(); focusPopAnchor(p0); break; }
       case 'cell-save': {
         const p = state.pop;
         const d = c && dataOf(c.id);
@@ -1749,7 +1756,8 @@
   if (m) {
     try {
       const url = decodeURIComponent(escape(atob(m[1])));
-      if (/^https:\/\/script\.google\.com\/.+\/exec$/.test(url) && !state.clients.some((x) => x.scriptUrl === url)) {
+      if (/^https:\/\/script\.google\.com\/.+\/exec$/.test(url) && state.clients.some((x) => x.scriptUrl === url)) setTimeout(() => toast('Tento klient už v zozname je'), 300);
+      else if (/^https:\/\/script\.google\.com\/.+\/exec$/.test(url)) {
         state.clients.push({ id: idFor(url), scriptUrl: url });
         save(KEY.clients, state.clients);
         setTimeout(() => toast('Klient pridaný do zoznamu'), 300);
@@ -1768,7 +1776,18 @@
   // Nová verzia panela: version.json sa číta vždy zo siete; pri novšej verzii ponúkni načítanie
   // s ?v=… (obíde 10-minútovú pamäť GitHub Pages). Rozpracovaný týždeň je v localStorage, nestratí sa.
   // Iná karta zmenila návrh alebo dáta → prekresli (inak by sa písalo do cudzieho návrhu)
-  window.addEventListener('storage', (e) => { if (e.key && e.key.startsWith('fitko.coach')) render(); });
+  window.addEventListener('storage', (e) => {
+    if (!e.key || !e.key.startsWith('fitko.coach')) return;
+    // iná karta zmenila zoznam klientov / prihlásenie → prevezmi ho (inak by ho táto karta prepísala starým)
+    if (e.key === KEY.clients) {
+      const list = load(KEY.clients, []) || [];
+      const before = new Set(state.clients.map((c) => c.id));
+      state.clients = list;
+      list.filter((c) => !before.has(c.id)).forEach((c) => { if (state.cred.pass) loadClient(c, true); });
+    }
+    if (e.key === KEY.cred) { const cr = load(KEY.cred, {}) || {}; state.cred = { user: cr.user || '', pass: cr.pass || '' }; }
+    render();
+  });
 
   async function checkVersion() {
     if (!PANEL_VERSION || document.getElementById('upd') || checkVersion.busy) return;
@@ -1781,8 +1800,9 @@
       const el = document.createElement('div');
       el.id = 'upd';
       el.className = 'upd';
-      el.innerHTML = `<span>Je dostupná nová verzia panela (${v}).</span><button class="btn small" type="button">Načítať</button>`;
-      el.querySelector('button').addEventListener('click', () => location.replace(location.pathname + '?v=' + v));
+      el.innerHTML = `<span>Je dostupná nová verzia panela (${v}).</span><button class="btn small" type="button">Načítať</button><button class="icon-btn small" type="button" aria-label="Zavrieť">×</button>`;
+      el.querySelector('.btn').addEventListener('click', () => location.replace(location.pathname + '?v=' + v));
+      el.querySelector('.icon-btn').addEventListener('click', () => el.remove());
       document.body.appendChild(el);
     } catch (_) { /* offline – skúsime nabudúce */ }
   }
