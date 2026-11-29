@@ -431,8 +431,9 @@
     for (let pi = 0; pi < myParts.length; pi++) {
       const target = matchKey(myParts[pi]);
       const prev = entries.map((x) => point(x.name, x.planned, x.done, target)).filter(Boolean);
-      const rec = C.record(prev, point(ex.name, ex.planned, fields, target, pi));
-      if (rec) return myParts.length > 1 ? { ...rec, part: cap(myParts[pi]) } : rec;
+      const me = point(ex.name, ex.planned, fields, target, pi);
+      const rec = C.record(prev, me);
+      if (rec) return myParts.length > 1 ? { ...rec, kg: me.kg, part: cap(myParts[pi]) } : { ...rec, kg: me.kg };
     }
     return null;
   }
@@ -563,9 +564,16 @@
     if (!p || p.ok || !p.sets.length) return null;
     return { count: p.sets.length, min: p.sets[0].min, max: p.sets[0].max, list: p.sets, extra: p.extra };
   }
+  // Rozpracovaný tréning: aktívny deň v state.live, ostatné rozpísané dni odložené (nestratia sa).
   function liveFor(week, day) {
     const key = dayKey(week.n, day.n);
-    if (!state.live || state.live.key !== key) state.live = { key, ex: {}, rest: null };
+    if (!state.live || state.live.key !== key) {
+      const stash = load('fitko.liveStash', {}) || {};
+      if (state.live && state.live.key && Object.values(state.live.ex || {}).some((x) => x.touched)) stash[state.live.key] = state.live;
+      state.live = stash[key] || { key, ex: {}, rest: null };
+      delete stash[key];
+      save('fitko.liveStash', stash);
+    }
     return state.live;
   }
   const saveLive = () => save(LS.live, state.live);
@@ -607,7 +615,7 @@
   // Pauza z poznámky trénera („pauza 2 min“, „90 s“), inak podľa opakovaní.
   function restSeconds(ex, day) {
     const fromText = (txt) => {
-      let m = txt.match(/pauz\w*\s*(\d+(?:[.,]\d+)?)\s*(min|minút|minúty|s\b|sek|sekúnd)?/);
+      let m = txt.match(/pauz\w*\s*[:=–-]?\s*(\d+(?:[.,]\d+)?)\s*(min|minút|minúty|s\b|sek|sekúnd)?/);
       if (m) { const v = toNum(m[1]); return m[2] ? (/^s/.test(m[2]) ? Math.round(v) : Math.round(v * 60)) : Math.round(v <= 5 ? v * 60 : v); }
       return null;
     };
@@ -779,7 +787,7 @@
   function renderTips() {
     const tips = [];
     const te = todayEntry();
-    if (te && te.day.exercises.length && !dayDone(te.week, te.day)) {
+    if (te && te.day.exercises.length && !dayFinished(te.week, te.day)) {
       for (const ex of te.day.exercises) {
         if (hasAny(getDone(te.week, te.day, ex))) continue;
         const last = findLast(te.week, te.day, ex);
@@ -1063,7 +1071,7 @@
     const range = info.max > info.min ? ` <small>${info.min}–${info.max}</small>` : '';
     const ctl = (key, label, val, mode) => `<div class="fld"><div class="lbl">${label}</div><div class="big">
       <button data-action="cur" data-k="${key}" data-d="-1" data-ex="${ex.idx}" aria-label="Menej">−</button>
-      <input id="${key}-${id}" inputmode="${mode}" autocomplete="off" value="${esc(val)}" data-cur="${key}" data-ex="${ex.idx}" aria-label="${esc(label.replace(/<[^>]+>/g, ''))}">
+      <input id="c${key}-${id}" inputmode="${mode}" autocomplete="off" value="${esc(val)}" data-cur="${key}" data-ex="${ex.idx}" aria-label="${esc(label.replace(/<[^>]+>/g, ''))}">
       <button data-action="cur" data-k="${key}" data-d="1" data-ex="${ex.idx}" aria-label="Viac">+</button></div></div>`;
     const kgDelta = lastKg > 0 && st.cur.kg > 0 && st.cur.kg !== lastKg ? `<span class="${st.cur.kg > lastKg ? 'up' : 'down'}">${st.cur.kg > lastKg ? '↑ +' : '↓ −'}${esc(fmtKg(Math.abs(st.cur.kg - lastKg)))} kg</span>` : lastKg > 0 && st.cur.kg === lastKg ? '= ako minule' : '';
     const planRpe = C.parseRpe(ex.planned.rpe);
@@ -1074,7 +1082,7 @@
       <div class="delta" id="kgdelta-${id}">${kgDelta}</div>
       <div class="lbl">RPE</div>
       <div class="rpe-row">${RPE_VALUES.map((v) => `<button class="${String(st.rpe || '').replace(',', '.') === v ? 'on' : ''} ${planRpe && Number(v) >= planRpe[0] && Number(v) <= planRpe[1] ? 'plan' : ''}" data-action="ex-rpe" data-ex="${ex.idx}" data-value="${v}">${esc(v.replace('.', ','))}</button>`).join('')}</div>
-      ${st.note || st.noteOpen ? `<textarea class="note" id="note-${id}" data-ex="${ex.idx}" data-live-note="1" rows="1" placeholder="Poznámka pre trénera">${esc(st.note)}</textarea>` : `<button class="quicklink left" data-action="note-open" data-ex="${ex.idx}">+ Poznámka</button>`}
+      ${st.note || st.noteOpen ? `<textarea class="note" id="cnote-${id}" data-ex="${ex.idx}" data-live-note="1" rows="1" placeholder="Poznámka pre trénera">${esc(st.note)}</textarea>` : `<button class="quicklink left" data-action="note-open" data-ex="${ex.idx}">+ Poznámka</button>`}
       <button class="btn cta" data-action="ex-save" data-ex="${ex.idx}">${ICON.check}Uložiť cvik</button>
     </div>
     <div class="row2 tools"><button class="btn ghost" data-action="rest-start" data-ex="${ex.idx}">⏱ Pauza ${fmtTime(rest)}</button><button class="btn ghost" data-action="ex-quick" data-ex="${ex.idx}">Iný zápis</button></div>`;
@@ -1180,7 +1188,7 @@
       const lastVol = last ? C.totalKg(C.volume(ex.name, last.planned, last.done)) : 0;
       const top = weightParts(done.weight)[0] || (C.parseWeight(ex.planned.weight) || {}).lo || 0;
       const rec = hasAny(done) ? recordFor(week, day, ex, done) : null;
-      const pr = rec ? { top, chip: recText(rec) } : null;
+      const pr = rec ? { top: rec.kg || top, chip: recText(rec) } : null;
       const ps = C.parseSets(done.sets);
       const pl = C.parseSets(ex.planned.sets);
       const sets = ps && !ps.ok ? ps.sets.length : ps && ps.ok && pl && !pl.ok ? pl.sets.length : 0;
@@ -1433,6 +1441,7 @@
         if (t.dataset.cur === 'kg') st.cur.kg = v >= 0 ? v : 0;
         else st.cur[t.dataset.cur] = Math.max(0, Math.round(v) || 0);
         st.touched = true;
+        if (st.qd && st.qd.note && !st.note) st.note = st.qd.note;
         delete st.qd; // rýchly zápis sa nabudúce predvyplní z jednoduchého formulára
         saveLive();
       }
@@ -1588,6 +1597,7 @@
         if (k === 'kg') st.cur.kg = nextKg(ex, st.cur.kg, d);
         else st.cur[k] = Math.max(k === 'sets' ? 1 : 0, (st.cur[k] || 0) + d);
         st.touched = true;
+        if (st.qd && st.qd.note && !st.note) st.note = st.qd.note;
         delete st.qd;
         saveLive();
         render();
@@ -1637,7 +1647,21 @@
         }
         break;
       }
-      case 'ex-sets': { const { st } = curEx(t); if (st) { st.quick = false; saveLive(); render(); } break; }
+      case 'ex-sets': {
+        const { st } = curEx(t);
+        if (!st) break;
+        if (st.qd) {
+          const ps = C.parseSets(st.qd.sets);
+          if (ps && !ps.ok && ps.sets.length && !ps.sets.every((x) => x.min === ps.sets[0].min)) { toast('Nerovnaké série ulož cez Iný zápis'); break; }
+          if (ps && !ps.ok && ps.sets.length) { st.cur.sets = ps.sets.length; st.cur.reps = ps.sets[0].min; }
+          const kg = weightParts(st.qd.weight)[0];
+          if (kg > 0) st.cur.kg = kg;
+          if (st.qd.rpe) st.rpe = String(st.qd.rpe).replace(',', '.');
+          if (st.qd.note != null) { st.note = st.qd.note; if (st.note) st.noteOpen = true; }
+        }
+        st.quick = false; saveLive(); render();
+        break;
+      }
       case 'ex-edit': {
         const { week, day, ex, st } = curEx(t);
         if (!st) break;
