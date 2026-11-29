@@ -401,8 +401,9 @@
     state.flushing = true;
     clearTimeout(retryTimer);
     try {
-      while (state.queue.length) {
-        const item = state.queue[0];
+      const skipped = new Set(); // položky s dočasnou chybou v tomto kole – ostatné idú ďalej
+      while (state.queue.some((q) => !skipped.has(q))) {
+        const item = state.queue.find((q) => !skipped.has(q));
         const { key, seq, ...payload } = item;
         let data;
         try {
@@ -428,7 +429,8 @@
           item.tries = (item.tries || 0) + 1;
           save(LS.queue, state.queue);
           state.queueFails = (state.queueFails || 0) + 1;
-          break;
+          skipped.add(item);
+          continue;
         }
         state.queueFails = 0;
         // odstráň presne túto položku (počas odosielania mohla pribudnúť novšia verzia toho istého cviku)
@@ -439,6 +441,7 @@
         if (state.local[key] && !newer) {
           state.local[key].status = data.ok ? 'saved' : 'error';
           state.local[key].error = data.ok ? null : data.error;
+          state.local[key].conflict = !data.ok && Boolean(data.conflict || /zmenil|iný/i.test(String(data.error || '')));
           state.local[key].savedAt = Date.now();
           save(LS.local, state.local);
         }
@@ -667,7 +670,7 @@
   function exState(week, day, ex) {
     const live = liveFor(week, day);
     let cur = live.ex[ex.idx];
-    if (cur && cur.name && nameKey(cur.name) !== nameKey(ex.name)) { delete live.ex[ex.idx]; cur = null; } // tréner cvik zmenil
+    if (cur && cur.name && nameKey(cur.name) !== nameKey(ex.name)) { live.ex['p' + ex.idx + '_' + Date.now()] = cur; delete live.ex[ex.idx]; cur = null; } // tréner cvik zmenil – odlož pre prípad presunu
     if (!cur) {
       // tréner cvik len presunul: rozpísané hodnoty nájdi podľa mena na pôvodnom mieste
       const moved = Object.entries(live.ex).find(([i, x]) => x && x.name && Number(i) !== ex.idx && nameKey(x.name) === nameKey(ex.name) && !day.exercises.some((q) => q.idx === Number(i) && nameKey(q.name) === nameKey(x.name)));
@@ -817,7 +820,7 @@
     if (state.error) out += `<div class="banner err"><div style="flex:1"><b>Nepodarilo sa načítať plán.</b><br>${esc(state.error)}</div><button data-action="refresh">Skúsiť znova</button></div>`;
     const failed = Object.entries(state.local).filter(([k, e]) => !k.startsWith('weight|') && e.status === 'error');
     const friendlyErr = (e) => (/exception|lock|timeout|service|internal/i.test(String(e || '')) ? 'chyba skriptu' : e);
-    if (failed.length) out += `<div class="banner err"><div style="flex:1"><b>Nezapísané do tabuľky:</b>${failed.map(([, e]) => `<br>${esc(niceName(e.name || 'cvik'))} – ${esc(doneSummary(e.fields))}${e.error ? ` <small>(${esc(friendlyErr(e.error))})</small>` : ''}`).join('')}<br><small>Pri zmenenom cviku zapíš výsledok znova pri správnom cviku.</small></div><div class="bcol"><button data-action="retry-failed">Skúsiť znova</button><button data-action="dismiss-failed">Rozumiem</button></div></div>`;
+    if (failed.length) out += `<div class="banner err"><div style="flex:1"><b>Nezapísané do tabuľky:</b>${failed.map(([, e]) => `<br>${esc(niceName(e.name || 'cvik'))} – ${esc(doneSummary(e.fields))}${e.error ? ` <small>(${esc(friendlyErr(e.error))})</small>` : ''}`).join('')}<br><small>Pri zmenenom cviku obnov plán a zapíš výsledok znova pri správnom cviku.</small></div><div class="bcol"><button data-action="retry-failed">Skúsiť znova</button><button data-action="dismiss-failed">Rozumiem</button></div></div>`;
     if (state.queue.length) out += `<div class="banner warn"><div style="flex:1">Čaká na odoslanie do tabuľky: <b>${state.queue.length}</b>${(state.queueFails || 0) >= 3 ? '<br><small>Odoslanie sa opakovane nedarí – skontroluj signál alebo nastavenie skriptu. Nič sa nestratí.</small>' : ''}</div><button data-action="flush">Odoslať</button></div>`;
     return out;
   }
@@ -1656,12 +1659,12 @@
       case 'refresh': refresh(); break;
       case 'dismiss-failed':
         // potvrdené zmiznú len zápisy k cviku, ktorý už v pláne nie je; ostatné sa pošlú znova
-        for (const [k, e] of Object.entries(state.local)) if (!k.startsWith('weight|') && e.status === 'error') { if (slotFor(k, e)) requeue(k, e); else delete state.local[k]; }
+        for (const [k, e] of Object.entries(state.local)) if (!k.startsWith('weight|') && e.status === 'error') { if (!e.conflict && slotFor(k, e)) { e.status = 'local'; e.error = null; } else delete state.local[k]; }
         save(LS.local, state.local);
         render();
         break;
       case 'retry-failed':
-        for (const [k, e] of Object.entries(state.local)) if (!k.startsWith('weight|') && e.status === 'error' && slotFor(k, e)) requeue(k, e);
+        for (const [k, e] of Object.entries(state.local)) if (!k.startsWith('weight|') && e.status === 'error' && !e.conflict && slotFor(k, e)) requeue(k, e);
         save(LS.local, state.local);
         render();
         break;
