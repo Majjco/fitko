@@ -312,3 +312,9 @@ nový klient) a ich riešenie:
 - **Vymazať** si pamätá pôvodný plán v prehliadači → „Obnoviť pôvodný plán“, kým je týždeň prázdny.
 - **Fotky**: porovnanie prvých a posledných fotiek vedľa seba (Apps Script v4 posiela ID fotiek
   prvého a posledného dňa; so starším skriptom ostávajú len odkazy).
+- **Po 2. UX teste (v27b)**: posun na posledný odcvičený týždeň; mriežka sa zmestí aj s pätičkou
+  (hlavička neodroluje); otvorené „vymeniť“ / „+ pozn.“ sa medzi návrhmi a klientmi nepresúvajú;
+  dochádzka nepočíta dnešok; chýbajúci plán najvyššie v poradí; čip bolesti aj v paneli klienta;
+  R7 aj pri „skontroluj“; alternatíva „+krok kg“ vždy; **dátumy** prvého týždňa (predvolene
+  najbližší pondelok, každý druhý deň, dajú sa zmeniť) a dní doplnených zo staršieho týždňa
+  (Apps Script v4 – `applyWeek.dates`, zapíše len do prázdnej bunky).

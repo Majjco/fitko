@@ -54,7 +54,7 @@ const PHOTO_SHEET = 'Fotky';
 const SETTINGS_SHEET = 'Fitko nastavenia';
 
 // Verzia skriptu – portál podľa nej vie, čo skript podporuje (3 = nový cvik pri odoslaní týždňa,
-// 4 = ID fotiek prvého a posledného dňa pre porovnanie v paneli).
+// 4 = ID fotiek prvého a posledného dňa pre porovnanie v paneli, dátumy dní pri applyWeek).
 const SCRIPT_VERSION = 4;
 
 function doGet(e) {
@@ -231,6 +231,18 @@ function applyWeek_(sheet, b) {
       return { day: r.day, col: r.col, ok: false, error: String(err) };
     }
   });
+  // Dátumy dní (prvý týždeň nového klienta, dni doplnené zo staršieho týždňa) – len do prázdnej bunky.
+  // dates: { "1": "2026-11-30", ... }
+  if (b.dates && typeof b.dates === 'object') {
+    const tz = sheet.getParent().getSpreadsheetTimeZone();
+    Object.keys(b.dates).forEach(function (d) {
+      const iso = String(b.dates[d] || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return;
+      const row = findDayRow_(sheet, week, Number(d));
+      if (!row || String(sheet.getRange(row, 2).getDisplayValue()).trim()) return;
+      sheet.getRange(row, 2).setValue(Utilities.parseDate(iso, tz, 'yyyy-MM-dd'));
+    });
+  }
   return { ok: true, week: week, created: created, results: results };
 }
 

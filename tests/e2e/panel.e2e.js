@@ -154,7 +154,7 @@ const days = (n) => { const d = new Date(NOW); d.setDate(d.getDate() - n); retur
     const cx = await browser.newContext({ viewport: { width: 1366, height: 950 } });
     const cp = await cx.newPage(); await cp.clock.setFixedTime(NOW);
     cp.on('pageerror', (e) => errors.push(e.message));
-    const H = createMock({ title: 'Hana' });
+    const H = createMock({ title: 'Hana', version: 4 });
     const rowOf = (w, d) => { let inW = false; for (const r of H.grid) { const wm = r[0].match(/^WEEK (\d+)/); if (wm) { inW = +wm[1] === w; continue; } if (inW && r[0] === 'DAY ' + d) return r; } return null; };
     const t2d1 = rowOf(2, 1), t3d1 = rowOf(3, 1);
     for (let i = 0; i < 3; i++) for (let k = 0; k < 5; k++) t3d1[3 + i * 9 + k] = t2d1[3 + i * 9 + k];
@@ -176,6 +176,7 @@ const days = (n) => { const d = new Date(NOW); d.setDate(d.getDate() - n); retur
     const dlRow = ap && ap.rows.find((r) => r.day === 2 && r.fields.name === 'DEADLIFT');
     assert(ap.target === 3 && dlRow && dlRow.expect === '', 'Deň 2 zapísaný do T3 ako nové cviky');
     assert(rowOf(3, 2)[3] === 'DEADLIFT', 'T3 Deň 2 je v tabuľke');
+    assert(ap.dates && ap.dates['2'] === '2026-11-25' && rowOf(3, 2)[1] === '2026-11-25', 'doplnený Deň 2 dostal dátum (T2 + 7 dní)');
     // vymazať celý necvičený T3 → všetky PLANNED názvy prázdne, potom „+“ pripraví T3 odznova
     await cp.click('th.wk [data-a=clear-week][data-w="3"]');
     await cp.click('.modal [data-m="1"]');
@@ -202,7 +203,8 @@ const days = (n) => { const d = new Date(NOW); d.setDate(d.getDate() - n); retur
     const cx = await browser.newContext({ viewport: { width: 1366, height: 950 } });
     const cp = await cx.newPage(); await cp.clock.setFixedTime(NOW);
     cp.on('pageerror', (e) => errors.push(e.message));
-    const E = createMock({ title: 'Lucia' });
+    const E = createMock({ title: 'Lucia', version: 4 });
+    E.grid.forEach((r) => { if (/^DAY/.test(r[0])) r[1] = ''; });
     E.grid = E.grid.map((r) => { const x = r.slice(); for (let i = 3; i < x.length; i++) if (!/^EXERCISE/.test(x[i])) x[i] = ''; return x; });
     await route(cp, null, { E });
     await cp.goto(link('E'));
@@ -218,6 +220,7 @@ const days = (n) => { const d = new Date(NOW); d.setDate(d.getDate() - n); retur
     await cp.waitForSelector('th.draft', { state: 'detached' });
     const fw = E.posts.find((p) => p.op === 'applyWeek');
     assert(fw && fw.target === 1 && fw.rows.some((r) => r.day === 1 && r.expect === '' && r.fields.name === 'GOBLET SQUAT'), 'prvý týždeň zapísaný do T1');
+    assert(fw.dates && /^2026-11-23$/.test(fw.dates['1']), 'prvý týždeň: dátum Dňa 1 = najbližší pondelok');
     await cx.close();
   }
 

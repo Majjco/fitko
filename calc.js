@@ -277,12 +277,13 @@
       return bits.join(', ') || 'rovnako';
     };
 
-    // Alternatívy: ďalší kandidát, +1 opakovanie, +1 séria
+    // Alternatívy: +1 krok váhy, ďalší kandidát, +1 opakovanie, +1 séria
     const alts = [];
     const pushAlt = (label, sets, weight, value) => {
       if (alts.some((a) => a.sets === sets && a.weight === weight)) return;
       alts.push({ label, sets, weight, value: round2(value), pct: value / baseVal - 1, unit });
     };
+    if (!bodyweight) pushAlt(`+${fmtKg(step)} kg`, plan.sets, weightFor(1), sum(capReps) * (dw + step));
     for (const c of ok) {
       if (best && c === best) continue;
       if (c.value / baseVal - 1 > 0.25) break;
@@ -406,7 +407,8 @@
     if (/\d\s*(s|sek|sekúnd|min)\b/i.test(String(p.sets || ''))) return sg.fields.sets === p.sets && sg.fields.weight === p.weight ? sg : keepPlan('Cvik na čas – ponechané');
     const raises = sg.rule === 'R5' || sg.rule === 'R6';
     const changed = String(sg.fields.sets) !== String(p.sets || '') || String(sg.fields.weight) !== String(p.weight || '');
-    if (!raises || !changed) return sg;
+    const offersMore = sg.review && (sg.alternatives || []).length; // „skontroluj“ s ponukou zvýšení
+    if (!(raises && changed) && !offersMore) return sg;
     const note = String(c.note || '');
     if (PAIN_RE.test(note)) return keepPlan(`Bolesť v poznámke („${note.slice(0, 40)}“) – ponechané`);
     if (EDGE_RE.test(note)) return keepPlan(`Poznámka „${note.slice(0, 40)}“ – ponechané`);
