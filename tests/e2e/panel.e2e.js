@@ -6,7 +6,8 @@ const link = (id) => `${BASE}/trener.html#s=${Buffer.from(U(id)).toString('base6
 const OUT = process.argv[2];
 function assert(c, msg) { if (!c) throw new Error('FAIL: ' + msg); console.log('ok -', msg); }
 const iso = (d) => d.toISOString().slice(0, 10);
-const days = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return iso(d); };
+const NOW = new Date('2026-11-21T09:00:00'); // testy majú pevný dátum: T2 odcvičený, T3 naplánovaný
+const days = (n) => { const d = new Date(NOW); d.setDate(d.getDate() - n); return iso(d); };
 
 (async () => {
   const browser = await chromium.launch();
@@ -15,7 +16,7 @@ const days = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return i
   const B = createMock({ title: 'Peter', version: 2 });
   const mocks = { A, B };
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 950 } });
-  const page = await ctx.newPage();
+  const page = await ctx.newPage(); await page.clock.setFixedTime(NOW);
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('dialog', (d) => d.accept());
   await route(page, null, mocks);
@@ -34,7 +35,7 @@ const days = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return i
   const cardA = await page.textContent('.ccard[data-a=open]:has-text("Marián")');
   assert(/klesá|klesajú/.test(cardA) && /nová|nové/.test(cardA), 'karta: pokles a nové poznámky');
   assert(cardA.includes('84,2'), 'karta: ranná váha');
-  assert((await page.textContent('.app-version')).includes('verzia 26'), 'panel ukazuje verziu 26');
+  assert((await page.textContent('.app-version')).includes('verzia 27'), 'panel ukazuje verziu 27');
   if (OUT) await page.screenshot({ path: `${OUT}/panel-clients.png` });
 
   // 3) panel klienta A
@@ -151,9 +152,9 @@ const days = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return i
   // 9b) naplánovaný T3 má len Deň 1 → prázdny Deň 2 sa doplní z T2 (úprava aj nový týždeň)
   {
     const cx = await browser.newContext({ viewport: { width: 1366, height: 950 } });
-    const cp = await cx.newPage();
+    const cp = await cx.newPage(); await cp.clock.setFixedTime(NOW);
     cp.on('pageerror', (e) => errors.push(e.message));
-    const H = createMock({ title: 'Hana' });
+    const H = createMock({ title: 'Hana', version: 4 });
     const rowOf = (w, d) => { let inW = false; for (const r of H.grid) { const wm = r[0].match(/^WEEK (\d+)/); if (wm) { inW = +wm[1] === w; continue; } if (inW && r[0] === 'DAY ' + d) return r; } return null; };
     const t2d1 = rowOf(2, 1), t3d1 = rowOf(3, 1);
     for (let i = 0; i < 3; i++) for (let k = 0; k < 5; k++) t3d1[3 + i * 9 + k] = t2d1[3 + i * 9 + k];
@@ -175,6 +176,7 @@ const days = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return i
     const dlRow = ap && ap.rows.find((r) => r.day === 2 && r.fields.name === 'DEADLIFT');
     assert(ap.target === 3 && dlRow && dlRow.expect === '', 'Deň 2 zapísaný do T3 ako nové cviky');
     assert(rowOf(3, 2)[3] === 'DEADLIFT', 'T3 Deň 2 je v tabuľke');
+    assert(ap.dates && ap.dates['2'] === '2026-11-25' && rowOf(3, 2)[1] === '2026-11-25', 'doplnený Deň 2 dostal dátum (T2 + 7 dní)');
     // vymazať celý necvičený T3 → všetky PLANNED názvy prázdne, potom „+“ pripraví T3 odznova
     await cp.click('th.wk [data-a=clear-week][data-w="3"]');
     await cp.click('.modal [data-m="1"]');
@@ -182,6 +184,12 @@ const days = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return i
     const clr = H.posts.filter((p) => p.op === 'applyWeek').pop();
     assert(clr.target === 3 && clr.rows.length >= 4 && clr.rows.every((r) => r.fields.name === '' && r.expect), 'vymazať T3: všetky cviky s kontrolou názvu');
     assert(rowOf(3, 1)[3] === '' && rowOf(3, 2)[3] === '', 'T3 je v tabuľke prázdny');
+    await cp.click('[data-a=restore-week]');
+    await cp.waitForFunction(() => document.querySelector('th.wk [data-a=clear-week][data-w="3"]'));
+    assert(rowOf(3, 1)[3] === 'BENCH PRESS' && rowOf(3, 2)[3] === 'DEADLIFT', 'obnoviť vrátil vymazaný T3');
+    await cp.click('th.wk [data-a=clear-week][data-w="3"]');
+    await cp.click('.modal [data-m="1"]');
+    await cp.waitForFunction(() => !document.querySelector('th.wk [data-a=clear-week][data-w="3"]'));
     await cp.click('[data-a=add-ask]');
     assert((await cp.textContent('.addpop')).includes('Kópia T2'), '„+“ ponúkne kópiu alebo progres');
     await cp.click('[data-a=add-week][data-m=copy]');
@@ -190,9 +198,35 @@ const days = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return i
     await cx.close();
   }
 
+  // 9c) nový klient: týždne a dni bez cvikov → prvý týždeň priamo v paneli
+  {
+    const cx = await browser.newContext({ viewport: { width: 1366, height: 950 } });
+    const cp = await cx.newPage(); await cp.clock.setFixedTime(NOW);
+    cp.on('pageerror', (e) => errors.push(e.message));
+    const E = createMock({ title: 'Lucia', version: 4 });
+    E.grid.forEach((r) => { if (/^DAY/.test(r[0])) r[1] = ''; });
+    E.grid = E.grid.map((r) => { const x = r.slice(); for (let i = 3; i < x.length; i++) if (!/^EXERCISE/.test(x[i])) x[i] = ''; return x; });
+    await route(cp, null, { E });
+    await cp.goto(link('E'));
+    await cp.fill('#lg-user', 'trener'); await cp.fill('#lg-pass', 'x'); await cp.click('button[type=submit]');
+    await cp.click('.ccard[data-a=open]');
+    await cp.waitForSelector('[data-a=first-week]');
+    assert((await cp.textContent('.ccard-name, h1')).length > 0 && (await cp.textContent('.empty.first')).includes('Prvý týždeň'), 'nový klient: ponuka prvého týždňa');
+    await cp.click('[data-a=first-week]');
+    await cp.click('[data-a=add-extra][data-day="1"]');
+    await cp.fill('tr.newrow input[data-f=name]', 'Goblet squat');
+    await cp.fill('tr.newrow input[data-f=weight]', '16'); await cp.locator('tr.newrow input[data-f=weight]').blur();
+    await cp.click('#bar [data-a=send]');
+    await cp.waitForSelector('th.draft', { state: 'detached' });
+    const fw = E.posts.find((p) => p.op === 'applyWeek');
+    assert(fw && fw.target === 1 && fw.rows.some((r) => r.day === 1 && r.expect === '' && r.fields.name === 'GOBLET SQUAT'), 'prvý týždeň zapísaný do T1');
+    assert(fw.dates && /^2026-11-23$/.test(fw.dates['1']), 'prvý týždeň: dátum Dňa 1 = najbližší pondelok');
+    await cx.close();
+  }
+
   // 10) mobil
   const m = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
-  const mp = await m.newPage();
+  const mp = await m.newPage(); await mp.clock.setFixedTime(NOW);
   mp.on('pageerror', (e) => errors.push(e.message));
   await route(mp, null, { A: createMock({ title: 'Marián' }) });
   await mp.goto(link('A'));

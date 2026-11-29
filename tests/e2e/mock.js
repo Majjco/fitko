@@ -69,6 +69,7 @@ function createMock({ failCol, title, weights, photos, version } = {}) {
         for (const k of Object.keys(r.fields)) m.grid[ri][r.col - 1 + off[k]] = r.fields[k];
         return { day: r.day, col: r.col, ok: true };
       });
+      for (const [d, iso] of Object.entries(b.dates || {})) { const ri = findDayRow(m.grid, week, Number(d)); if (ri >= 0 && !m.grid[ri][1]) m.grid[ri][1] = iso; }
       return { ok: true, week, created: false, results };
     }
     // klientske zápisy: cvik, súhrn tréningu, ranná váha

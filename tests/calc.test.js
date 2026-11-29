@@ -219,3 +219,17 @@ test('progres: rekordy – váha, opakovania, objem', () => {
   assert.equal(C.recordChip({ type: 'kg', diff: 2.5 }), '+2,5 kg');
   assert.equal(C.recordChip({ type: 'reps', diff: 2 }), '+2 opak.');
 });
+
+test('návrh podľa okolností (R7): pauza, vynechané, bolesť, na hrane, cvik na čas', () => {
+  const plan = { sets: '3x8', weight: '60', rpe: '8' };
+  const s = C.suggest({ name: 'X', planned: plan, done: { sets: '3x8', weight: '60', rpe: '8' }, step: 2.5, pct: 0.05 });
+  assert.notEqual(s.fields.weight, '60', 'bez okolností sa zvyšuje');
+  assert.equal(C.withContext(s, plan, {}).fields.weight, s.fields.weight);
+  assert.equal(C.withContext(s, plan, { gapDays: 14 }).fields.weight, '60');
+  assert.equal(C.withContext(s, plan, { missedRecent: 2 }).rule, 'R7');
+  assert.match(C.withContext(s, plan, { note: 'bolí koleno' }).reason, /Bolesť/);
+  assert.equal(C.withContext(s, plan, { note: 'posledná séria na hrane' }).fields.weight, '60');
+  const t = { sets: '3x60s', weight: '', rpe: '7' };
+  const ts = C.suggest({ name: 'PLANK', planned: t, done: { sets: '3x60s', weight: '', rpe: '7' }, step: 2.5, pct: 0.05 });
+  assert.equal(C.withContext(ts, t, {}).fields.sets, '3x60s', 'cvik na čas sa nemení');
+});

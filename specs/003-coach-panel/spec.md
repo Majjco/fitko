@@ -287,3 +287,34 @@ rozpracovaného týždňa.
   (po potvrdení sa zmažú PLANNED hodnoty všetkých cvikov týždňa s kontrolou názvu; dni a dátumy
   ostanú, týždeň sa dá pripraviť odznova cez „+“). Týždeň so zápisom klienta sa vymazať nedá.
 - Tlačidlá „Upraviť Tn“ / „+ Pridať týždeň“ nad mriežkou zmizli.
+
+## Panel pre trénera po UX teste (v27, 2026-11-29)
+
+Zistenia agenta v úlohe trénera (4 klienti: progres, stagnácia s bolesťou kolena, vynechávanie,
+nový klient) a ich riešenie:
+
+- **Karta klienta**: „T7 bez plánu“ (posledný naplánovaný týždeň už skončil), dochádzka
+  „7/9 tréningov“ (posledné 3 týždne, keď je pod 75 %), „⚠ koleno ×3“ (bolesti z poznámok klienta
+  za 3 týždne), váha so zmenou za 4 týždne a „pred X d“ pri dlhšom nevážení. Poradie podľa toho.
+- **Dlaždice**: Tréningy so stavom plánu a dochádzkou; Váha so zmenou za 4 týždne a „nevážil sa X dní“.
+- **Tabuľka**: „teraz“ podľa kalendára; minulé dni bez zápisu = **vynechané** (nedajú sa upraviť);
+  v riadku dňa pri každom týždni ✓ / 2/3 / ✗ vynechal, čas a RPE tréningu a poznámka dňa;
+  poznámka trénera v pláne; „↓ nezvládol 8, 7, 6“; dôvody trendu a návrhu aj na ťuknutie;
+  hlavička týždňov ostáva hore pri posúvaní; po otvorení sa tabuľka posunie na najnovšie týždne.
+- **Návrh týždňa**: kompaktná bunka (váha · série · RPE v riadku, poznámka „+ pozn.“),
+  **vymeniť** cvik na tom istom mieste, pri „skontroluj“ ponuka alternatív, v režime Plán „návrh“
+  pre jeden cvik, jednoručky krok 2 kg. **R7 (calc.js `withContext`)**: zvýšenie sa nenavrhne po
+  pauze > 10 dní, pri ≥ 2 vynechaných tréningoch za 2 týždne, pri bolesti alebo „na hrane“
+  v poznámke; cviky na čas sa nemenia.
+- **Nový klient**: prázdna tabuľka s týždňami a dňami → „Naplánovať T1“ a cviky po dňoch.
+  „Ďalší deň: + Deň n“ pridá cviky do existujúceho prázdneho dňa (nové riadky DAY sa netvoria –
+  constitution I).
+- **Vymazať** si pamätá pôvodný plán v prehliadači → „Obnoviť pôvodný plán“, kým je týždeň prázdny.
+- **Fotky**: porovnanie prvých a posledných fotiek vedľa seba (Apps Script v4 posiela ID fotiek
+  prvého a posledného dňa; so starším skriptom ostávajú len odkazy).
+- **Po 2. UX teste (v27b)**: posun na posledný odcvičený týždeň; mriežka sa zmestí aj s pätičkou
+  (hlavička neodroluje); otvorené „vymeniť“ / „+ pozn.“ sa medzi návrhmi a klientmi nepresúvajú;
+  dochádzka nepočíta dnešok; chýbajúci plán najvyššie v poradí; čip bolesti aj v paneli klienta;
+  R7 aj pri „skontroluj“; alternatíva „+krok kg“ vždy; **dátumy** prvého týždňa (predvolene
+  najbližší pondelok, každý druhý deň, dajú sa zmeniť) a dní doplnených zo staršieho týždňa
+  (Apps Script v4 – `applyWeek.dates`, zapíše len do prázdnej bunky).

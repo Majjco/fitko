@@ -38,8 +38,8 @@ platí len v danom telefóne. Dole tri obrazovky: **Dnes · Týždeň · Progres
 Na adrese `trener.html` je panel pre trénera nad **tými istými tabuľkami** – čo v ňom zmení, je hneď
 v tabuľke klienta a naopak, takže môže kľudne ďalej používať aj Excel.
 
-- **Moji klienti** – karty klientov: koľko tréningov tento týždeň odcvičil, kedy naposledy, ranná váha
-  a upozornenia (cviky klesajú / stagnujú, rastie únava, nové poznámky, dni bez tréningu).
+- **Klienti** – karty: tréningy tento týždeň, váha so zmenou za 4 týždne, upozornenia („T7 bez plánu“,
+  dochádzka, „⚠ koleno ×3“ z poznámok, cviky klesajú / stagnujú, únava, nové poznámky, dni bez tréningu).
   Kto potrebuje pozornosť, je prvý.
 - **Panel klienta – jedna plocha ako v Exceli**: riadky = cviky po dňoch, stĺpce = týždne bloku.
   V bunke váha, série × opakovania, RPE a **objem cviku** (série × opakovania × kg) so zmenou oproti
@@ -53,6 +53,8 @@ v tabuľke klienta a naopak, takže môže kľudne ďalej používať aj Excel.
   Rozpracovaný týždeň ostane uložený v prehliadači. Cieľ % a krok váhy pri cviku sa ukladajú do
   záložky „Fitko nastavenia“. Pravidlá: [`specs/002-next-week-suggestions/spec.md`](specs/002-next-week-suggestions/spec.md),
   panel: [`specs/003-coach-panel/spec.md`](specs/003-coach-panel/spec.md).
+- Minulé dni bez zápisu sú označené ako **vynechané**, pri dni je ✓/✗, čas a RPE tréningu. Pri návrhu sa dá cvik
+  **vymeniť**, pridať poznámku, vybrať alternatívu; nový klient s prázdnou tabuľkou → **Naplánovať T1**.
 - Svetlé bunky (plán, ktorý klient ešte necvičil) sa dajú upraviť priamo kliknutím; necvičený týždeň sa dá
   **upraviť** celý naraz alebo **vymazať** a pripraviť odznova.
 
@@ -117,6 +119,9 @@ Fitko na <https://myaccount.google.com/connections> a povoľ znova so všetkými
 
 Keď skript neskôr upravíš (napr. nová verzia z tohto repozitára): vlož nový kód, ulož a
 *Nasadiť → Spravovať nasadenia → ✏️ upraviť → Verzia: Nová → Nasadiť*. URL sa nezmení.
+
+Skript v4 (nepovinné) pridáva porovnanie prvých a posledných fotiek v trénerovom paneli; so
+starším skriptom všetko ostatné funguje rovnako.
 
 So zapnutým zápisom si apka nájde aktuálny hárok sama (prvý viditeľný hárok s `WEEK 1`),
 takže keď tréner založí nový blok a starý skryje, netreba nič meniť.
