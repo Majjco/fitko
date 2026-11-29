@@ -318,3 +318,9 @@ nový klient) a ich riešenie:
   R7 aj pri „skontroluj“; alternatíva „+krok kg“ vždy; **dátumy** prvého týždňa (predvolene
   najbližší pondelok, každý druhý deň, dajú sa zmeniť) a dní doplnených zo staršieho týždňa
   (Apps Script v4 – `applyWeek.dates`, zapíše len do prázdnej bunky).
+- **Opravy z QA (v28)**: tabuľka si drží aj zvislý posun (klik ju nevráti hore); vymazať najprv
+  načíta čerstvé dáta a začatý týždeň odmietne; obnoviť vráti to, čo je ešte prázdne, a pri chybe
+  si zálohu nechá; záloha patrí k hárku; minulý vynechaný týždeň sa nedá upraviť ani vymazať;
+  cvik so zápisom klienta sa nedá vymeniť (panel aj Apps Script); ten istý cvik dvakrát v dni = dva
+  riadky; jeden „teraz“; odoslanie bez zmien nič nepošle; dátumy len pri skripte v4 a len pre dni
+  s cvikmi; bolesť len pri slove o bolesti; klávesnica (Enter/medzera) na štítkoch; gramatika.

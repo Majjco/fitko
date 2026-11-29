@@ -274,11 +274,17 @@
     return list[list.length - 1] || null;
   }
 
+  // Kľúč riadku: deň + cvik; druhý výskyt rovnakého cviku v ten istý deň dostane #2…
+  function occKey(day, e) {
+    const k = nameKey(e.name);
+    const n = day.exercises.filter((x) => nameKey(x.name) === k && x.col < e.col).length;
+    return `${day.n}|${k}${n ? '#' + (n + 1) : ''}`;
+  }
   function buildModel(d) {
     const cols = d.weeks.map((w, wi) => ({ w, wi })).filter(({ w }) => weekHasEx(w));
     const rows = new Map();
     cols.forEach(({ w, wi }) => w.days.forEach((day) => day.exercises.forEach((e) => {
-      const key = `${day.n}|${nameKey(e.name)}`;
+      const key = occKey(day, e);
       let r = rows.get(key);
       if (!r) { r = { key, day: day.n, name: e.name, cells: {} }; rows.set(key, r); }
       r.cells[w.n] = { e, day, w, wi };
@@ -313,7 +319,7 @@
         const id = noteId(cell.w.n, cell.day.n, cell.e);
         if (cell.e.done.note && !seen.has(id)) { if (!g.notes.includes(r.key)) g.notes.push(r.key); g.unseen.push(id); }
         const nt = String(cell.e.done.note || '');
-        if (nt && (!cell.day.date || cell.day.date >= painFrom) && (PAIN.some(([, re]) => re.test(nt)) || PAIN_ANY.test(nt)) && !g.pain.includes(r.key)) g.pain.push(r.key);
+        if (nt && (!cell.day.date || cell.day.date >= painFrom) && PAIN_ANY.test(nt) && !g.pain.includes(r.key)) g.pain.push(r.key);
       }
     }
     return g;
@@ -331,7 +337,13 @@
   const weekStart = (w) => w.days.map((x) => x.date).filter(Boolean)[0] || null;
   const weekEnd = (w) => { const ds = w.days.map((x) => x.date).filter(Boolean); return ds.length ? ds[ds.length - 1] : null; };
   // „teraz“ = týždeň, ktorého prvý deň je najviac 6 dní pred dneškom
-  function isNowWeek(w) { const f = weekStart(w), t = todayIso(); return Boolean(f && f <= t && t < isoPlus(f, 7)); }
+  function isNowWeek(w) {
+    const t = todayIso();
+    const d = client() && dataOf(client().id);
+    const weeks = d ? d.weeks : [w];
+    const cur = weeks.filter((x) => { const f = weekStart(x); return f && f <= t && t < isoPlus(f, 7); }).pop();
+    return Boolean(cur && cur.n === w.n);
+  }
   // Má klient plán na tento týždeň? (posledný naplánovaný týždeň už skončil → chýba)
   function planStatus(d) {
     const lp = lastPlannedIdx(d);
@@ -362,9 +374,10 @@
       for (const e of x.exercises) {
         const n = String(e.done.note || '');
         if (!n) continue;
+        if (!PAIN_ANY.test(n)) continue;
         const part = PAIN.find(([, re]) => re.test(n));
-        if (part) cnt[part[0]] = (cnt[part[0]] || 0) + 1;
-        else if (PAIN_ANY.test(n)) cnt['bolesť'] = (cnt['bolesť'] || 0) + 1;
+        const k = part ? part[0] : 'bolesť';
+        cnt[k] = (cnt[k] || 0) + 1;
       }
     }
     const top = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
@@ -458,7 +471,10 @@
   // Dátumy dní, ktoré v cieľovom týždni chýbajú: prvý týždeň (zvolí tréner) a dni doplnené zo
   // staršieho týždňa (ich dátum + 7 dní za každý týždeň). Skript v4 ich zapíše len do prázdnej bunky.
   function draftDates(d, dr) {
-    if (dr.first) return { ...(dr.dates || {}) };
+    if (dr.first) {
+      const used = new Set((dr.extra || []).filter((x) => x.fields.name.trim()).map((x) => String(x.day)));
+      return Object.fromEntries(Object.entries(dr.dates || {}).filter(([k, v]) => v && used.has(String(k))));
+    }
     const wi = d.weeks.findIndex((w) => w.n === dr.from);
     if (wi < 0) return {};
     const target = dr.target || expectedTarget(d, wi);
@@ -501,13 +517,13 @@
         // na tomto mieste je medzitým iný cvik → staré úpravy k nemu nepatria
         if (st.name && nameKey(st.name) !== nameKey(e.name)) st = {};
         const fields = st.edited && st.fields ? { ...st.fields } : dr.mode === 'copy' ? { ...e.planned } : { ...s.fields };
-        out.push({ key, day, e, src, s, st, fields, skip: Boolean(st.skip) && !(dr.edit && !borrowed && hasAny(e.done)), borrowed, rowKey: `${day.n}|${nameKey(e.name)}` });
+        out.push({ key, day, e, src, s, st, fields, skip: Boolean(st.skip) && !(dr.edit && !borrowed && hasAny(e.done)), borrowed, rowKey: occKey(day, e) });
       }
     }
     return out;
   }
   // nový názov cviku pri „vymeniť“ (inak null)
-  const newName = (r) => (r.fields.name && r.fields.name.trim() && nameKey(r.fields.name) !== nameKey(r.e.name) ? r.fields.name.trim().toUpperCase() : null);
+  const newName = (r) => (r.e && hasAny(r.e.done) && !r.borrowed ? null : r.fields.name && r.fields.name.trim() && nameKey(r.fields.name) !== nameKey(r.e.name) ? r.fields.name.trim().toUpperCase() : null);
   function draftChanges(drows, dr) {
     return drows.filter((r) => (r.borrowed ? !r.skip : r.skip || !sameFields(r.fields, r.e.planned) || newName(r))).length + (dr.extra || []).filter((x) => x.fields.name.trim()).length;
   }
@@ -528,9 +544,12 @@
   const clearedKey = (id) => 'fitko.coach.cleared.' + id;
   function clearedFor(c, d) {
     const b = load(clearedKey(c.id), null);
-    if (!b || !b.rows || !b.rows.length) return null;
+    if (!b || !b.rows || !b.rows.length || (b.sheet && b.sheet !== d.sheet)) return null;
     const w = d.weeks.find((x) => x.n === b.n);
-    return w && !weekHasEx(w) ? b : null;
+    if (!w) return null;
+    // obnoviť sa dá to, čo je v tabuľke ešte prázdne
+    const rows = b.rows.filter((r) => { const day = w.days.find((x) => x.n === r.day); return day && !day.exercises.some((e) => e.col === r.col); });
+    return rows.length ? { ...b, rows } : null;
   }
   async function restoreWeek(c) {
     const d = dataOf(c.id);
@@ -541,9 +560,10 @@
     try {
       const out = await apiPost(c, { op: 'applyWeek', from: b.n, target: b.n, rows: b.rows });
       if (!out.ok) throw new Error(out.error || 'Chyba skriptu');
-      save(clearedKey(c.id), null);
+      const failed = b.rows.filter((r, i) => !(out.results && out.results[i] && out.results[i].ok));
+      save(clearedKey(c.id), failed.length ? { ...b, rows: failed } : null);
       await loadClient(c, true);
-      toast(`T${b.n} je obnovený`);
+      toast(failed.length ? `T${b.n}: ${failed.length} ${plural(failed.length, 'cvik sa neobnovil', 'cviky sa neobnovili', 'cvikov sa neobnovilo')} (bunka už nie je prázdna)` : `T${b.n} je obnovený`);
     } catch (err) {
       toast('Nepodarilo sa obnoviť: ' + err.message);
     } finally {
@@ -553,16 +573,18 @@
   }
 
   async function clearWeek(c, n) {
+    if (state.busy.clear) return;
+    await loadClient(c, true); // čerstvé dáta: klient mohol medzitým začať cvičiť
     const d = dataOf(c.id);
     const w = d && d.weeks.find((x) => x.n === n);
-    if (!w || state.busy.clear) return;
+    if (!w) return;
     if (weekStarted(w)) { toast(`T${n} už klient cvičil – vymazať sa nedá`); return; }
     const rows = [];
     for (const day of w.days) for (const e of day.exercises) rows.push({ day: day.n, col: e.col, expect: e.name, fields: { name: '', sets: '', weight: '', rpe: '', note: '' } });
     const backup = [];
     for (const day of w.days) for (const e of day.exercises) backup.push({ day: day.n, col: e.col, expect: '', fields: { name: e.name, sets: e.planned.sets, weight: e.planned.weight, rpe: e.planned.rpe, note: e.planned.note } });
     if (!rows.length) return;
-    if (!(await confirmBox(`Vymazať celý plán T${n}? Zmaže sa ${rows.length} ${plural(rows.length, 'cvik', 'cviky', 'cvikov')} – dni a dátumy ostanú, týždeň potom pripravíš odznova.`, 'Vymazať', 'Nechať'))) return;
+    if (!(await confirmBox(`Vymazať celý plán T${n}? ${plural(rows.length, 'Zmaže sa', 'Zmažú sa', 'Zmaže sa')} ${rows.length} ${plural(rows.length, 'cvik', 'cviky', 'cvikov')} – dni a dátumy ostanú, týždeň potom pripravíš odznova.`, 'Vymazať', 'Nechať'))) return;
     if (!d.settings) { toast('Na vymazanie treba aktualizovať Apps Script klienta'); return; }
     state.busy.clear = true;
     render();
@@ -570,7 +592,7 @@
       const out = await apiPost(c, { op: 'applyWeek', from: n, target: n, rows });
       if (!out.ok) throw new Error(out.error || 'Chyba skriptu');
       const failed = (out.results || []).filter((x) => !x.ok).length;
-      save(clearedKey(c.id), { n, rows: backup.filter((b, i) => out.results && out.results[i] && out.results[i].ok), at: Date.now() });
+      save(clearedKey(c.id), { n, sheet: d.sheet, rows: backup.filter((b, i) => out.results && out.results[i] && out.results[i].ok), at: Date.now() });
       await loadClient(c, true);
       toast(failed ? `T${n}: ${failed} ${plural(failed, 'cvik sa nevymazal', 'cviky sa nevymazali', 'cvikov sa nevymazalo')} (tabuľka sa medzitým zmenila)` : `T${n} je prázdny – môžeš ho pripraviť odznova`);
     } catch (err) {
@@ -649,6 +671,7 @@
       let out;
       try {
         const dates = d.version >= 4 ? draftDates(d, dr) : {};
+        if (!send.length && !Object.keys(dates).length && dr.target) { putDraft(c, null); toast('Bez zmien – tabuľka ostala, ako bola'); return; }
         out = await apiPost(c, { op: 'applyWeek', from: dr.from, target: dr.target || undefined, rows: send.map(({ key, ...rest }) => rest), ...(Object.keys(dates).length ? { dates } : {}) });
       } catch (err) {
         // Spojenie spadlo – ak sa týždeň už vytvoril, ďalší pokus nesmie vytvoriť druhý.
@@ -729,6 +752,7 @@
     const sel = focusId && typeof act.selectionStart === 'number' ? [act.selectionStart, act.selectionEnd] : null;
     const gw = app.querySelector('.gridwrap');
     const gx = gw ? gw.scrollLeft : null;
+    const gy = gw ? gw.scrollTop : null;
     const sx = window.scrollX, sy = window.scrollY;
     const dw = layer.querySelector('.drawer');
     const dsy = dw ? dw.scrollTop : 0;
@@ -753,7 +777,7 @@
         gw2.scrollLeft = done && exc ? Math.max(0, done.offsetLeft - exc.offsetWidth) : gw2.scrollWidth;
         state.gridAt = cid;
       }
-      else if (gx != null) gw2.scrollLeft = gx;
+      else if (gx != null) { gw2.scrollLeft = gx; gw2.scrollTop = gy; }
     } else if (state.view !== 'client') state.gridAt = null;
     const dw2 = layer.querySelector('.drawer');
     if (dw2) dw2.scrollTop = dsy;
@@ -848,7 +872,7 @@
     const html = `<button class="ccard" data-a="open" data-id="${c.id}">${head}
       <div class="ccard-stats">
         ${ws ? `<div class="st"><b class="num">${ws.done}<small>/${ws.total}</small></b><span>T${ws.w.n}</span></div>` : ''}
-        ${wst ? `<div class="st"><b class="num">${esc(fmtKg(wst.last.kg))}<small> kg</small></b><span>váha${wst.d28 ? ` <i class="${wst.d28 < 0 ? 'dn' : 'upw'}">${wst.d28 > 0 ? '↑ +' : '↓ −'}${esc(fmtKg(Math.abs(wst.d28)))}</i>` : ''}${wst.ago > 4 ? ` · pred ${wst.ago} d` : ''}</span></div>` : ''}
+        ${wst ? `<div class="st"><b class="num">${esc(fmtKg(wst.last.kg))}<small> kg</small></b><span>váha${wst.d28 ? ` <i class="${wst.d28 < 0 ? 'dn' : 'upw'}">${wst.d28 > 0 ? '↑ +' : '↓ −'}${esc(fmtKg(Math.abs(wst.d28)))}</i>` : ''}${wst.ago > 3 ? ` · pred ${wst.ago} d` : ''}</span></div>` : ''}
         ${idle != null ? `<div class="st"><b class="num">${idle <= 0 ? 'dnes' : idle === 1 ? 'včera' : idle + '<small> d</small>'}</b><span>${idle <= 1 ? 'tréning' : 'od tréningu'}</span></div>` : ''}
       </div>
       ${flags.length ? `<div class="flags">${flags.map(([cls, t]) => `<span class="flag ${cls}">${esc(t)}</span>`).join('')}</div>` : ''}
@@ -904,7 +928,7 @@
         <span class="tile-s">${[ps.missing ? `<b class="miss">T${ps.n} bez plánu</b>` : '', adh.due ? `${adh.done}/${adh.due} za 3 týždne` : '', ws && ws.next ? `ďalší Deň ${ws.next.n}${ws.next.date ? ' · ' + esc(formatDate(ws.next.date)) : ''}` : '', ws && ws.last ? `naposledy ${esc(formatDate(ws.last))}` : ''].filter(Boolean).join(' · ')}</span></div></div>
       <button class="tile" data-a="body"><div class="row"><span class="tile-k">Váha</span>${wd ? `<span class="tchip ${wd < 0 ? 'dn' : ''}" title="za 4 týždne">${wd > 0 ? '↑ +' : '↓ −'}${esc(fmtKg(Math.abs(wd)))} kg</span>` : ''}</div>
         <span class="tile-v">${wst ? `${esc(fmtKg(wst.last.kg))}<small> kg · ${esc(formatDate(wst.last.date, false))}</small>` : '–'}</span>
-        ${wst ? `<span class="tile-s">${wd != null ? 'zmena za 4 týždne' : ''}${wst.ago > 3 ? `${wd != null ? ' · ' : ''}<b class="miss">nevážil sa ${wst.ago} dní</b>` : ''}</span>` : ''}
+        ${wst ? `<span class="tile-s">${wd != null ? 'zmena za 4 týždne' : ''}${wst.ago > 3 ? `${wd != null ? ' · ' : ''}<b class="miss">nevážil sa ${wst.ago} ${plural(wst.ago, 'deň', 'dni', 'dní')}</b>` : ''}</span>` : ''}
         ${wst ? sparkline(wst.recent) : ''}</button>
       <button class="tile" data-a="body"><div class="row"><span class="tile-k">Fotky</span>${lastPhoto ? `<span class="tchip">${lastPhoto.count}</span>` : ''}</div>
         <span class="tile-v">${lastPhoto ? esc(formatDate(lastPhoto.date, false)) : '–'}</span></button>
@@ -1102,11 +1126,11 @@
     const alts = dr.mode === 'suggest' && !dRow.st.edited && dRow.s.review && (dRow.s.alternatives || []).length
       ? `<span class="alts">${dRow.s.alternatives.slice(0, 3).map((a, i) => `<button class="alt" data-a="alt" data-k="${key}" data-i="${i}">${esc(a.label)}${a.pct != null ? ` <b>${esc(C.formatPct(a.pct))}</b>` : ''}</button>`).join('')}</span>` : '';
     return `<td class="draft"><div class="dcell">
-      ${showName ? `<input id="${id}-name" class="nameinput chg" data-dk="${key}" data-f="name" value="${esc(f.name || nice(dRow.e.name))}" placeholder="nový cvik" aria-label="Vymeniť cvik – ${esc(nice(dRow.e.name))}" autocomplete="off">` : ''}
+      ${showName ? `<input id="${id}-name" class="nameinput chg" data-dk="${key}" data-f="name" value="${esc(f.name != null ? f.name : nice(dRow.e.name))}" placeholder="nový cvik" aria-label="Vymeniť cvik – ${esc(nice(dRow.e.name))}" autocomplete="off">` : ''}
       <div class="dline">${inp('weight', 'wt', 'Váha', isNumW(base.weight) || !base.weight && dRow.src && dRow.src.done.weight ? 'kg' : '–')}${inp('sets', 'sets', 'Série', '3x10')}${inp('rpe', 'rpe', 'RPE', 'RPE')}</div>
       ${showNote ? inp('note', 'note', 'Poznámka pre klienta', 'poznámka pre klienta') : ''}
       ${volLine}${why}${alts}
-      <span class="dacts">${showNote ? '' : `<button class="link muted" data-a="dnote" data-k="${key}">+ pozn.</button>`}${showName ? '' : `<button class="link muted" data-a="swap" data-k="${key}">vymeniť</button>`}${dr.mode === 'copy' && !dRow.st.edited && dRow.s && dRow.s.fields ? `<button class="link muted" data-a="row-sug" data-k="${key}">návrh</button>` : ''}${dRow.st.edited ? `<button class="link" data-a="unedit" data-k="${key}">späť na ${dr.mode === 'copy' ? (dr.edit ? 'plán' : 'kópiu') : 'návrh'}</button>` : ''}${dr.edit && !dRow.borrowed && hasAny(dRow.e.done) ? '' : `<button class="link muted" data-a="skip" data-k="${key}">vynechať</button>`}</span>
+      <span class="dacts">${showNote ? '' : `<button class="link muted" data-a="dnote" data-k="${key}">+ pozn.</button>`}${showName || (dr.edit && !dRow.borrowed && hasAny(dRow.e.done)) ? '' : `<button class="link muted" data-a="swap" data-k="${key}">vymeniť</button>`}${dr.mode === 'copy' && !dRow.st.edited && dRow.s && dRow.s.fields ? `<button class="link muted" data-a="row-sug" data-k="${key}">návrh</button>` : ''}${dRow.st.edited ? `<button class="link" data-a="unedit" data-k="${key}">späť na ${dr.mode === 'copy' ? (dr.edit ? 'plán' : 'kópiu') : 'návrh'}</button>` : ''}${dr.edit && !dRow.borrowed && hasAny(dRow.e.done) ? '' : `<button class="link muted" data-a="skip" data-k="${key}">vynechať</button>`}</span>
     </div></td>`;
   }
 
@@ -1122,11 +1146,11 @@
     const focusSet = state.focus ? g[state.focus] : null;
     const srcWeek = dr ? d.weeks.find((w) => w.n === dr.from) : null;
     const srcDates = srcWeek ? srcWeek.days.map((x) => x.date).filter(Boolean) : [];
-    const draftRange = !srcDates.length ? '' : dr && dr.edit ? weekRange(srcWeek) : `${formatDate(isoPlus(srcDates[0], 7), false)} – ${formatDate(isoPlus(srcDates[srcDates.length - 1], 7), false)}`;
+    const draftRange = !srcDates.length ? '' : dr && dr.edit ? weekRange(srcWeek) : srcDates.length === 1 ? formatDate(isoPlus(srcDates[0], 7), false) : `${formatDate(isoPlus(srcDates[0], 7), false)} – ${formatDate(isoPlus(srcDates[srcDates.length - 1], 7), false)}`;
     const st = settingsOf(d);
     void lpUnstarted;
     const nextN = lpIdx >= 0 ? expectedTarget(d, lpIdx) : null;
-    const wkActs = (w) => (!dr && !weekStarted(w) ? `<span class="wkacts"><button class="link" data-a="edit-week" data-w="${w.n}">upraviť</button><button class="link muted" data-a="clear-week" data-w="${w.n}">vymazať</button></span>` : '');
+    const wkActs = (w) => (!dr && !weekStarted(w) && !(weekEnd(w) && weekEnd(w) < todayIso()) ? `<span class="wkacts"><button class="link" data-a="edit-week" data-w="${w.n}">upraviť</button><button class="link muted" data-a="clear-week" data-w="${w.n}">vymazať</button></span>` : '');
     const head = `<thead><tr><th class="exc">Cvik</th>${cols.map(({ w, wi }) => `<th class="wk ${isNowWeek(w) ? 'cur' : ''}" ${weekStarted(w) ? 'data-done="1"' : ''}><b>T${w.n}</b>${esc(weekRange(w))}${isNowWeek(w) ? ' · teraz' : weekStart(w) && weekStart(w) > todayIso() ? ' · naplánovaný' : ''}${wkActs(w)}</th>`).join('')}
       ${!dr && nextN ? `<th class="addcol"><button class="addwk" data-a="add-ask" aria-label="Pridať týždeň ${nextN}" title="Pridať týždeň ${nextN}">+</button></th>` : ''}
       ${dr ? `<th class="draft"><div class="draft-head"><b>T${target} · ${dr.first ? 'nový' : dr.edit ? 'úprava' : 'nový'}</b><span>${esc(draftRange)}</span>
@@ -1152,9 +1176,9 @@
         const bits = [x.time ? esc(x.time) : '', x.sesh ? 'RPE ' + esc(prettyNum(x.sesh)) : ''].filter(Boolean).join(' · ');
         return `<td class="dstat">${mark}${bits ? ` <span>${bits}</span>` : ''}${x.note ? `<i title="${esc(x.note)}">„${esc(x.note)}“</i>` : ''}</td>`;
       };
-      const dd2 = dr ? draftDates(d, dr)[dayN] : null;
+      const dd2 = dr && d.version >= 4 ? (dr.first ? (dr.dates || {})[dayN] : draftDates(d, dr)[dayN]) : null;
       const dateTd = !dr ? '<td></td>'
-        : dr.first && fromW && !(fromW.days.find((x) => x.n === dayN) || {}).date ? `<td class="draft ddate"><input type="date" data-ddate="${dayN}" value="${esc(dd2 || '')}" aria-label="Dátum – Deň ${dayN}"></td>`
+        : dr.first && d.version >= 4 && fromW && !(fromW.days.find((x) => x.n === dayN) || {}).date ? `<td class="draft ddate"><input type="date" data-ddate="${dayN}" value="${esc(dd2 || '')}" aria-label="Dátum – Deň ${dayN}"></td>`
           : `<td class="draft ddate">${dd2 ? `<span>${esc(formatDate(dd2))}</span>` : ''}</td>`;
       let out = `<tr class="dayrow"><th class="exc">Deň ${dayN}${dayDate ? ` · ${DAY_NAMES[dateOf(dayDate).getDay()]}` : dd2 ? ` · ${DAY_NAMES[dateOf(dd2).getDay()]}` : ''}</th>${cols.map(dayCell).join('')}${dateTd}</tr>`;
       out += rows.map((r) => {
@@ -1190,7 +1214,7 @@
         out += `<tr class="addrow"><th class="exc">${canAdd ? `<button class="link" data-a="add-extra" data-day="${dayN}">+ cvik do Dňa ${dayN}</button>` : `<span class="muted small">${slot ? 'Nový cvik: treba aktualizovať Apps Script' : 'Deň je plný'}</span>`}</th><td colspan="${nCols - 1}"></td></tr>`;
       }
       return out;
-    }).join('') + (dr && freeDays.length && d.version >= 3 ? `<tr class="addrow"><th class="exc"><span class="muted small">Ďalší deň:</span> ${freeDays.map((n) => `<button class="link" data-a="add-extra" data-day="${n}">+ Deň ${n}</button>`).join(' ')}</th><td colspan="${nCols - 1}"></td></tr>` : '');
+    }).join('') + (dr && freeDays.length && d.version < 3 ? `<tr class="addrow"><th class="exc"><span class="muted small">Nové cviky: treba aktualizovať Apps Script klienta (README).</span></th><td colspan="${nCols - 1}"></td></tr>` : '') + (dr && freeDays.length && d.version >= 3 ? `<tr class="addrow"><th class="exc"><span class="muted small">Ďalší deň:</span> ${freeDays.map((n) => `<button class="link" data-a="add-extra" data-day="${n}">+ Deň ${n}</button>`).join(' ')}</th><td colspan="${nCols - 1}"></td></tr>` : '');
     return `<table class="g">${head}<tbody>${body}</tbody></table>`;
   }
 
@@ -1468,12 +1492,13 @@
     const el = e.target;
     const c = client();
     // pri Tab je počas change fokus ešte „nikde“ – prekresli až keď sa presunie na ďalší prvok
-    if (el.dataset.dk || el.dataset.x) { if (pointerDown) renderAfterClick = true; else setTimeout(render, 0); }
+    if (el.dataset.dk || el.dataset.x || el.dataset.ddate) { if (pointerDown) renderAfterClick = true; else setTimeout(render, 0); }
     else if (el.dataset.pct != null && c) saveSetting(c, 'progres_percent', Number(el.value));
     else if (el.dataset.step != null && c) saveSetting(c, 'krok:' + el.dataset.step, Number(el.value));
   });
   document.addEventListener('keydown', (e) => {
     if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('notebtn')) { e.preventDefault(); handle('note', e.target); return; }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.getAttribute && e.target.getAttribute('role') === 'button' && e.target.dataset.a) { e.preventDefault(); handle(e.target.dataset.a, e.target); return; }
     if (e.key === 'Escape' && (state.pop || state.drawer)) { state.pop = null; state.drawer = null; render(); }
     if (e.key === 'Enter' && e.target.closest && e.target.closest('.pop.edit')) { e.preventDefault(); handle('cell-save'); }
   });
@@ -1558,12 +1583,12 @@
         const d = dataOf(c.id);
         const n = Number(t.dataset.w);
         const fw = d.weeks.find((w) => w.n === n);
-        putDraft(c, { sheet: d.sheet, from: n, target: n, edit: true, first: true, mode: 'copy', rows: {}, extra: [], dates: fw && !fw.days.some((x) => x.date) ? defaultFirstDates(fw) : {} });
+        putDraft(c, { sheet: d.sheet, from: n, target: n, edit: true, first: true, mode: 'copy', rows: {}, extra: [], dates: fw ? defaultFirstDates(fw) : {} });
         render();
         break;
       }
       case 'restore-week': await restoreWeek(c); break;
-      case 'add-ask': state.pop = { kind: 'add', ...popAt(t, 'add') }; render(); break;
+      case 'add-ask': state.pop = { kind: 'add', ...popAt(t, 'add') }; render(); { const b = layer.querySelector('.addpop [data-a=add-week]'); if (b) b.focus(); } break;
       case 'clear-week': await clearWeek(c, Number(t.dataset.w)); break;
       case 'add-week': {
         const d = dataOf(c.id);
