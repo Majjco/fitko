@@ -383,3 +383,4 @@ body.has-bar .gridwrap { max-height: calc(100dvh - 140px); }
 /* v27b: mriežka sa zmestí aj s pätičkou – kolečko myši nevyroluje hlavičku z obrazovky */
 .gridwrap { max-height: calc(100dvh - 110px); }
 body.has-bar .gridwrap { max-height: calc(100dvh - 190px); }
+.dline input.wt { flex: 0 0 78px; width: 78px; }

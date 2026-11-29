@@ -398,7 +398,7 @@
   // alebo „na hrane“ sa záťaž nezvyšuje. Cviky na čas sa nemenia.
   // ctx: { gapDays, missedRecent, note }
   // ---------------------------------------------------------------------------
-  const PAIN_RE = /bol(í|ia|el|ela|elo|esť|est)|boles|kolen|chrb|kríž|ramen|zápäst|lak[ťt]|zranen|natiahn|pich/i;
+  const PAIN_RE = /bol(í|ia|el|ela|elo|esť|est)|boles|zranen|natiahn|pich/i; // len slová o bolesti („rovný chrbát“ nie)
   const EDGE_RE = /na hrane|na doraz|ledva|ťažk|tazk|nezvlád|nestíh/i;
   function withContext(sg, planned, ctx) {
     const c = ctx || {};

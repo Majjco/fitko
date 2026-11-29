@@ -220,6 +220,9 @@ function applyWeek_(sheet, b) {
       if (f.name === '' && sheet.getRange(row, col + 5, 1, 4).getDisplayValues()[0].join('').trim()) {
         return { day: r.day, col: r.col, ok: false, error: 'Klient už tento cvik zapísal – nedá sa vynechať' };
       }
+      if (f.name !== undefined && f.name !== '' && norm_(f.name) !== norm_(current) && sheet.getRange(row, col + 5, 1, 4).getDisplayValues()[0].join('').trim()) {
+        return { day: r.day, col: r.col, ok: false, error: 'Klient už tento cvik zapísal – nedá sa vymeniť' };
+      }
       ['name', 'sets', 'weight', 'rpe', 'note'].forEach(function (k) {
         if (f[k] === undefined) return;
         const cell = sheet.getRange(row, col + PLAN_OFFSETS[k]);
