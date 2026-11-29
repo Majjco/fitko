@@ -13,7 +13,7 @@ apka funkčná.
 | A | Návrh ďalšieho týždňa (objem, +X % progresia, vloženie jedným klikom) | tréner | hotové (v14), čaká na test s trénerom | [002](002-next-week-suggestions/spec.md) |
 | B+D | **Trénerov panel** – zoznam klientov, týždne vedľa seba ako v Exceli, insighty, plánovanie ďalšieho týždňa na tej istej ploche (nahrádza záložky) | tréner | hotové (v15), čaká na nasadenie skriptu | [003](003-coach-panel/spec.md) |
 | C | Redizajn klientskej apky (vzhľad, tréning po sériách, pauzy, proaktívne tipy, rekordy) | klient | hotové (v17, Volt) | [004](004-app-redesign/spec.md) |
-| E | Viac klientov – **zoznam klientov hotový** (každý klient pošle odkaz); zostáva jeden skript pod trénerovým účtom namiesto skriptu u každého klienta | tréner | **pozastavené** (viď rozhodnutia) | [003](003-coach-panel/spec.md) |
+| E | Viac klientov – **zoznam klientov hotový** (každý klient pošle odkaz); zostáva jeden skript pod trénerovým účtom namiesto skriptu u každého klienta | tréner | ďalšie na rade – cesta A (viď rozhodnutia) | [003](003-coach-panel/spec.md) |
 
 ## Rozhodnutia
 
@@ -38,3 +38,6 @@ apka funkčná.
   ale zvažuje, že budúce riešenie bude **bez Google tabuľky** (vlastný backend s databázou
   a prihlasovaním) – to by zmenilo princíp I constitution. Rozhodne sa neskôr; dovtedy sa na E
   nepracuje.
+- 2026-11-29: Scenár je **jeden tréner, viac klientov** → pre E sa zvolila **cesta A**: ostať pri
+  Google tabuľkách, jeden Apps Script pod trénerovým účtom (klient dostane len odkaz). Otvorené
+  otázky pred začatím: fotky aj klientovi cez Gmail?, doplnenie constitution (princíp I).
