@@ -1279,7 +1279,10 @@
 
   function barText(c, d, dr) {
     const n = draftChanges(draftRows(c, d, dr), dr);
-    if (dr.failed && dr.failed.length) return 'ostatné sú v tabuľke';
+    if (dr.failed && dr.failed.length) {
+      const after = Object.values(dr.rows || {}).filter((x) => x && x.afterFail).length + (dr.extra || []).filter((x) => x.afterFail).length;
+      return after ? `+ ${after} ${plural(after, 'nová úprava', 'nové úpravy', 'nových úprav')}` : 'ostatné sú v tabuľke';
+    }
     return n ? `${n} ${plural(n, 'zmena', 'zmeny', 'zmien')}` : 'bez zmien';
   }
   function renderBar() {
