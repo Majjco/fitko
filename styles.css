@@ -193,7 +193,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 #toast {
-  position: fixed; left: 50%; top: calc(var(--safe-top) + 12px); transform: translate(-50%, -150%);
+  position: fixed; left: 50%; top: auto; bottom: calc(var(--safe-bottom) + 96px); transform: translate(-50%, 250%);
   background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 12px; font-weight: 700; font-size: 14px;
   transition: transform .25s; z-index: 50; max-width: calc(100% - 32px); text-align: center;
 }
