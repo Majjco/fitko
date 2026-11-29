@@ -168,3 +168,7 @@ Rovnaký princíp ako v Progrese (spec 005): čo najmenej textu a sekcií.
 - Poškodené dáta v pamäti telefónu apku nezaseknú; plná pamäť sa ohlási.
 - Dni bez dátumu sa v histórii zoraďujú podľa týždňa; „Ok“ bez váhy ráta váhu z plánu aj v Progrese;
   vynechaný deň v Týždni je označený; skratky (DB, OHP, RDL) ostávajú veľkými písmenami.
+- 2.–3. kolo: dočasné chyby skriptu sa opakujú (konečné sú len konflikty a chyby nastavenia), jedna
+  chybná položka neblokuje ostatné; pruh „Nezapísané“ má „Skúsiť znova“ a „Rozumiem“ (konflikt sa
+  zahodí, inak hodnoty ostanú v telefóne); rozpísané hodnoty idú s cvikom aj pri presune či výmene
+  poradia; tvar dát v pamäti sa pri štarte overí; časové limity aj pre načítanie plánu a fotky.

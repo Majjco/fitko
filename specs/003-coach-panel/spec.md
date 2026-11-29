@@ -324,3 +324,9 @@ nový klient) a ich riešenie:
   cvik so zápisom klienta sa nedá vymeniť (panel aj Apps Script); ten istý cvik dvakrát v dni = dva
   riadky; jeden „teraz“; odoslanie bez zmien nič nepošle; dátumy len pri skripte v4 a len pre dni
   s cvikmi; bolesť len pri slove o bolesti; klávesnica (Enter/medzera) na štítkoch; gramatika.
+- **Stres testy v29 (3 kolá, 4 testeri)**: ochrana dát pri plánovaní (vymeniť pri novom týždni,
+  žiadny duplicitný týždeň z iného zariadenia / Excelu, poznámka klienta chráni cvik, bezpečné
+  vymazať/obnoviť, opakovanie len chýbajúcich + úprav po chybe, rozpoznanie vlastného týždňa po
+  výpadku, nový cvik v obsadenom stĺpci, dve karty), prehľad (poznámka pri vynechanom dni, zlyhané
+  obnovenie, poradie v detaile, tip = návrh, poradie klientov, ďalší deň, zmena váhy, bolesť),
+  klávesnica a fokus, zoznam klientov medzi kartami.
