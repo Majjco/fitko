@@ -267,3 +267,13 @@ rozpracovaného týždňa.
   („pridaj +2,5 kg“, „drž“, „uber −2,5 kg“, „cieľ 3×9“ – rovnaké pravidlá ako spec 002) a dôvod
   trendu; bunky zafarbené podľa zmeny objemu oproti minulému týždňu, 🏆 pri rekorde a poznámka
   klienta priamo v bunke. Detail cviku ostáva ako voliteľný.
+
+## Oprava (v24, 2026-11-29): prázdne dni pri novom / upravovanom týždni
+
+- Problém: nový týždeň (aj „Upraviť Tn“) sa predvypĺňal len z dní, ktoré boli v zdrojovom týždni
+  vyplnené. Keď mal T4 naplánovaný len Deň 1, T5 dostal tiež len Deň 1 a ostatné dni sa nedali
+  doplniť.
+- Oprava: deň, ktorý je v zdrojovom týždni prázdny, sa doplní z posledného staršieho týždňa, ktorý
+  ho má (napr. z T3) – označené „doplnené z T3“. Tréner ho môže upraviť alebo vynechať; pri
+  odoslaní sa zapíše ako nové cviky do prázdnych buniek (nič sa neprepíše). Doplní sa len deň,
+  ktorého riadok `DAY n` v týždni existuje. Apps Script sa nemení.

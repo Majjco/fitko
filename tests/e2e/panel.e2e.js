@@ -34,7 +34,7 @@ const days = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return i
   const cardA = await page.textContent('.ccard[data-a=open]:has-text("Marián")');
   assert(/klesá|klesajú/.test(cardA) && /nová|nové/.test(cardA), 'karta: pokles a nové poznámky');
   assert(cardA.includes('84,2'), 'karta: ranná váha');
-  assert((await page.textContent('.app-version')).includes('verzia 23'), 'panel ukazuje verziu 23');
+  assert((await page.textContent('.app-version')).includes('verzia 24'), 'panel ukazuje verziu 24');
   if (OUT) await page.screenshot({ path: `${OUT}/panel-clients.png` });
 
   // 3) panel klienta A
@@ -145,6 +145,36 @@ const days = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return i
   await page.click('[data-a=add-week]');
   assert((await page.textContent('table.g')).includes('treba aktualizovať Apps Script'), 'starý skript: nový cvik vypnutý');
   await ctx.close();
+
+  // 9b) naplánovaný T3 má len Deň 1 → prázdny Deň 2 sa doplní z T2 (úprava aj nový týždeň)
+  {
+    const cx = await browser.newContext({ viewport: { width: 1366, height: 950 } });
+    const cp = await cx.newPage();
+    cp.on('pageerror', (e) => errors.push(e.message));
+    const H = createMock({ title: 'Hana' });
+    const rowOf = (w, d) => { let inW = false; for (const r of H.grid) { const wm = r[0].match(/^WEEK (\d+)/); if (wm) { inW = +wm[1] === w; continue; } if (inW && r[0] === 'DAY ' + d) return r; } return null; };
+    const t2d1 = rowOf(2, 1), t3d1 = rowOf(3, 1);
+    for (let i = 0; i < 3; i++) for (let k = 0; k < 5; k++) t3d1[3 + i * 9 + k] = t2d1[3 + i * 9 + k];
+    t3d1[1] = '2026-11-23';
+    await route(cp, null, { H });
+    await cp.goto(link('H'));
+    await cp.fill('#lg-user', 'trener'); await cp.fill('#lg-pass', 'x'); await cp.click('button[type=submit]');
+    await cp.click('.ccard[data-a=open]');
+    await cp.waitForSelector('table.g');
+    await cp.click('.toolbar [data-a=edit-week]');
+    await cp.waitForSelector('th.draft');
+    const dl = await cp.textContent('tr:has(.exname:text("Deadlift")) td.draft');
+    assert(dl.includes('doplnené z T2'), 'úprava T3: prázdny Deň 2 doplnený z T2');
+    assert((await cp.textContent('#bar')).includes('2 zmeny'), 'lišta: doplnené cviky sa rátajú ako zmeny');
+    if (OUT) await cp.screenshot({ path: `${OUT}/panel-fill.png`, fullPage: true });
+    await cp.click('#bar [data-a=send]');
+    await cp.waitForSelector('th.draft', { state: 'detached' });
+    const ap = H.posts.find((p) => p.op === 'applyWeek');
+    const dlRow = ap && ap.rows.find((r) => r.day === 2 && r.fields.name === 'DEADLIFT');
+    assert(ap.target === 3 && dlRow && dlRow.expect === '', 'Deň 2 zapísaný do T3 ako nové cviky');
+    assert(rowOf(3, 2)[3] === 'DEADLIFT', 'T3 Deň 2 je v tabuľke');
+    await cx.close();
+  }
 
   // 10) mobil
   const m = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
