@@ -370,7 +370,10 @@
    */
   function trend(name, list) {
     const pts = (list || []).filter((x) => hasAny(x.done));
-    const vals = pts.map((x) => sum(volume(name, x.planned, x.done).map((v) => (v ? v.value : 0))));
+    // kg a opakovania (superset s vlastnou váhou) sa nesčítavajú: ak je objem v kg, rátaj len kg
+    const vols = pts.map((x) => volume(name, x.planned, x.done).filter(Boolean));
+    const kgV = vols.map((v) => sum(v.filter((q) => q.unit === 'kg').map((q) => q.value)));
+    const vals = kgV.some((x) => x > 0) ? kgV : vols.map((v) => sum(v.map((q) => q.value)));
     const out = { kind: 'none', why: '', fatigue: false };
     if (pts.length >= 3) {
       const l3 = pts.slice(-3);

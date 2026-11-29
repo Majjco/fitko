@@ -140,3 +140,15 @@ Rovnaký princíp ako v Progrese (spec 005): čo najmenej textu a sekcií.
   „Minule …“ (plán je predvyplnený vo formulári); cieľové RPE trénera je orámované tlačidlo;
   poznámka sa otvorí cez „+ Poznámka“; bez vysvetliviek a „potiahni ← →“.
 - **Súhrn**: bez dlaždíc a podnadpisu; rekord = cvik, váha a štítok „↑ +2,5 kg“; objem pri cviku.
+
+## Opravy z testovania (v25, 2026-11-29)
+
+- Dvojité ťuknutie na „Uložiť cvik“ už neuloží aj ďalší cvik; rozpísaný „Iný zápis“ / superset
+  prežije prepínanie cvikov aj zatvorenie apky; tréning sa dá dokončiť aj s vynechaným cvikom.
+- Zápis z telefónu patrí k cviku podľa mena – keď tréner cvik na tom mieste zmení, starý zápis sa
+  k novému cviku nepripíše.
+- Pauza sa berie z poznámky cviku; z poznámky dňa len pri slove „pauza“. Pauza aj pri „Iný zápis“.
+- Rekordy pri zápise aj v súhrne podľa spec 005 (váha, opakovania, objem).
+- Dochádzka v Progrese ráta aj čiastočne odcvičený tréning; séria týždňov sa po dlhej pauze
+  vynuluje; ± váhy pod 15 kg po celých kg; RPE sa zapisuje s desatinnou čiarkou; chyby po slovensky
+  a po návrate signálu sa plán obnoví sám; X v tréningu otvorenom z Týždňa vráti do Týždňa.
