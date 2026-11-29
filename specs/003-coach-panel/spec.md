@@ -277,3 +277,13 @@ rozpracovaného týždňa.
   ho má (napr. z T3) – označené „doplnené z T3“. Tréner ho môže upraviť alebo vynechať; pri
   odoslaní sa zapíše ako nové cviky do prázdnych buniek (nič sa neprepíše). Doplní sa len deň,
   ktorého riadok `DAY n` v týždni existuje. Apps Script sa nemení.
+
+## Týždne v hlavičke mriežky (v26, 2026-11-29)
+
+- Za posledným týždňom je stĺpec **„+“**. Po kliknutí: **Kópia Tn** alebo **S progresom** (cieľ
+  objemu 0–10 %, váhy a opakovania sa prepočítajú podľa výkonov – spec 002). Potom sa otvorí stĺpec
+  nového týždňa ako doteraz; po odoslaní sa „+“ objaví za ním.
+- Pri **každom týždni, ktorý klient ešte necvičil**: **upraviť** (všetky cviky naraz) a **vymazať**
+  (po potvrdení sa zmažú PLANNED hodnoty všetkých cvikov týždňa s kontrolou názvu; dni a dátumy
+  ostanú, týždeň sa dá pripraviť odznova cez „+“). Týždeň so zápisom klienta sa vymazať nedá.
+- Tlačidlá „Upraviť Tn“ / „+ Pridať týždeň“ nad mriežkou zmizli.
