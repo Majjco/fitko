@@ -559,3 +559,11 @@ body.sheet-open { overflow: hidden; }
 /* v25: opravy z testovania */
 html, body { overflow-x: clip; }
 .chipsel { flex-wrap: wrap; overflow: visible; }
+
+/* v29: opravy z QA */
+.plist { grid-template-columns: minmax(0, 1fr); }
+.pxrow { min-width: 0; }
+.coachnote span, .lastline em { overflow-wrap: anywhere; }
+:root[data-theme="matrix"] .weigh .stepper input { font-size: 26px; letter-spacing: -.04em; }
+.dayc.miss .n { color: var(--down); }
+.badge.miss { background: rgba(255, 107, 107, .14); color: var(--down); }
