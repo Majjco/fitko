@@ -53,8 +53,9 @@ const PHOTO_SHEET = 'Fotky';
 // Nastavenia trénerovho portálu (cieľový rast objemu, kroky váhy pri cvikoch).
 const SETTINGS_SHEET = 'Fitko nastavenia';
 
-// Verzia skriptu – portál podľa nej vie, čo skript podporuje (3 = nový cvik pri odoslaní týždňa).
-const SCRIPT_VERSION = 3;
+// Verzia skriptu – portál podľa nej vie, čo skript podporuje (3 = nový cvik pri odoslaní týždňa,
+// 4 = ID fotiek prvého a posledného dňa pre porovnanie v paneli).
+const SCRIPT_VERSION = 4;
 
 function doGet(e) {
   try {
@@ -85,7 +86,7 @@ function doGet(e) {
       .filter(function (s) { return s.getSheetId() !== sheet.getSheetId() && looksLikePlan_(s); })
       .map(function (s) { return s.getName(); });
 
-    return json_({ ok: true, sheet: sheet.getName(), history: history, rows: rows, weights: readWeights_(ss), photos: readPhotos_(ss), settings: readSettings_(ss), role: role, title: ss.getName(), version: SCRIPT_VERSION });
+    return json_({ ok: true, sheet: sheet.getName(), history: history, rows: rows, weights: readWeights_(ss), photos: readPhotos_(ss, role === 'coach'), settings: readSettings_(ss), role: role, title: ss.getName(), version: SCRIPT_VERSION });
   } catch (err) {
     return json_({ ok: false, error: String(err) });
   }
@@ -522,7 +523,8 @@ function savePhoto_(ss, p) {
   return { ok: true, date: p.date, count: count, url: day.getUrl(), sharedWith: PropertiesService.getScriptProperties().getProperty('photoSharedWith') || '' };
 }
 
-function readPhotos_(ss) {
+// withFiles (len pre trénera): pri prvom a poslednom dni aj ID fotiek – panel ich ukáže vedľa seba.
+function readPhotos_(ss, withFiles) {
   const props = PropertiesService.getScriptProperties();
   const out = { list: [], sharedWith: props.getProperty('photoSharedWith'), folderUrl: '' };
   if (props.getProperty('photoFolderId')) out.folderUrl = 'https://drive.google.com/drive/folders/' + props.getProperty('photoFolderId');
@@ -535,6 +537,19 @@ function readPhotos_(ss) {
   for (let i = 0; i < n; i++) {
     if (!(vals[i][0] instanceof Date)) continue;
     out.list.push({ date: Utilities.formatDate(vals[i][0], tz, 'yyyy-MM-dd'), count: Number(vals[i][1]) || 0, url: links[i][0].getLinkUrl() || '' });
+  }
+  if (withFiles && out.list.length) {
+    out.list.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+    [0, out.list.length - 1].forEach(function (i) {
+      const m = String(out.list[i].url).match(/folders\/([\w-]+)/);
+      if (!m) return;
+      try {
+        const ids = [];
+        const it = DriveApp.getFolderById(m[1]).getFiles();
+        while (it.hasNext() && ids.length < 4) ids.push(it.next().getId());
+        out.list[i].files = ids;
+      } catch (err) { /* priečinok nedostupný – panel ukáže len odkaz */ }
+    });
   }
   return out;
 }

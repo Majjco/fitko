@@ -376,3 +376,7 @@ body.has-bar .gridwrap { max-height: calc(100dvh - 140px); }
 .tile-s b.miss { color: var(--down); font-weight: 800; }
 .ccard-stats .st span i { font-style: normal; font-weight: 800; }
 .ccard-stats .st span i.dn { color: var(--a2); } .ccard-stats .st span i.upw { color: var(--warn); }
+.pcmp { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pcol b { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+.pimgs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.pimgs img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 10px; background: var(--surface-2); display: block; }

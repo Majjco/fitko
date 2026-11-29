@@ -35,7 +35,7 @@ const days = (n) => { const d = new Date(NOW); d.setDate(d.getDate() - n); retur
   const cardA = await page.textContent('.ccard[data-a=open]:has-text("Marián")');
   assert(/klesá|klesajú/.test(cardA) && /nová|nové/.test(cardA), 'karta: pokles a nové poznámky');
   assert(cardA.includes('84,2'), 'karta: ranná váha');
-  assert((await page.textContent('.app-version')).includes('verzia 26'), 'panel ukazuje verziu 26');
+  assert((await page.textContent('.app-version')).includes('verzia 27'), 'panel ukazuje verziu 27');
   if (OUT) await page.screenshot({ path: `${OUT}/panel-clients.png` });
 
   // 3) panel klienta A

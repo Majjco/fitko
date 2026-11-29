@@ -1293,6 +1293,14 @@
     </aside>`;
   }
 
+  // Prvé a posledné fotky vedľa seba (skript v4 posiela ID fotiek; náhľad vidí tréner prihlásený do Google)
+  function photoCompare(d) {
+    const ph = d.photos.filter((p) => p.files && p.files.length);
+    if (ph.length < 2) return '';
+    const a = ph[0], b = ph[ph.length - 1];
+    const col = (p) => `<div class="pcol"><b>${esc(formatDate(p.date))}</b><div class="pimgs">${p.files.slice(0, 2).map((id) => `<a href="${esc(p.url)}" target="_blank" rel="noopener"><img loading="lazy" alt="fotka ${esc(formatDate(p.date, false))}" src="https://drive.google.com/thumbnail?id=${encodeURIComponent(id)}&sz=w400"></a>`).join('')}</div></div>`;
+    return `<section><h3>Porovnanie</h3><div class="pcmp">${col(a)}${col(b)}</div><p class="hint">Náhľady vidíš, keď si v prehliadači prihlásený do Google účtu, s ktorým sú fotky zdieľané.</p></section>`;
+  }
   function renderBodyDrawer(d) {
     const wst = weightStatus(d);
     const pts = d.weights.slice(-90).map((w) => ({ value: w.kg, label: formatDate(w.date, false), block: '', cur: true }));
@@ -1304,6 +1312,7 @@
         <div class="tile"><div class="tile-v">${wst ? avg(wst.avg7) : '–'}</div><div class="tile-k">priemer 7 dní</div></div>
         <div class="tile"><div class="tile-v">${wst ? avg(wst.avg30) : '–'}</div><div class="tile-k">priemer 30 dní</div></div></div>
       <section><h3>Ranná váha (kg)</h3>${chartSvg(pts)}</section>
+      ${photoCompare(d)}
       <section><h3>Fotky progresu</h3><div class="notes">${photos || '<div class="note">Zatiaľ žiadne fotky.</div>'}</div></section>
     </aside>`;
   }
