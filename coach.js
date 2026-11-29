@@ -491,6 +491,34 @@
     return JSON.stringify([d.weeks[wi - 1], d.weeks[wi]].filter(Boolean).map((w) => w.days.map((x) => x.exercises.map((e) => [e.col, e.name, e.done]))));
   }
 
+  // Záloha vymazaného týždňa (len v tomto prehliadači) – „obnoviť“, kým je týždeň prázdny.
+  const clearedKey = (id) => 'fitko.coach.cleared.' + id;
+  function clearedFor(c, d) {
+    const b = load(clearedKey(c.id), null);
+    if (!b || !b.rows || !b.rows.length) return null;
+    const w = d.weeks.find((x) => x.n === b.n);
+    return w && !weekHasEx(w) ? b : null;
+  }
+  async function restoreWeek(c) {
+    const d = dataOf(c.id);
+    const b = d && clearedFor(c, d);
+    if (!b || state.busy.clear) return;
+    state.busy.clear = true;
+    render();
+    try {
+      const out = await apiPost(c, { op: 'applyWeek', from: b.n, target: b.n, rows: b.rows });
+      if (!out.ok) throw new Error(out.error || 'Chyba skriptu');
+      save(clearedKey(c.id), null);
+      await loadClient(c, true);
+      toast(`T${b.n} je obnovený`);
+    } catch (err) {
+      toast('Nepodarilo sa obnoviť: ' + err.message);
+    } finally {
+      state.busy.clear = false;
+      render();
+    }
+  }
+
   async function clearWeek(c, n) {
     const d = dataOf(c.id);
     const w = d && d.weeks.find((x) => x.n === n);
@@ -498,6 +526,8 @@
     if (weekStarted(w)) { toast(`T${n} už klient cvičil – vymazať sa nedá`); return; }
     const rows = [];
     for (const day of w.days) for (const e of day.exercises) rows.push({ day: day.n, col: e.col, expect: e.name, fields: { name: '', sets: '', weight: '', rpe: '', note: '' } });
+    const backup = [];
+    for (const day of w.days) for (const e of day.exercises) backup.push({ day: day.n, col: e.col, expect: '', fields: { name: e.name, sets: e.planned.sets, weight: e.planned.weight, rpe: e.planned.rpe, note: e.planned.note } });
     if (!rows.length) return;
     if (!(await confirmBox(`Vymazať celý plán T${n}? Zmaže sa ${rows.length} ${plural(rows.length, 'cvik', 'cviky', 'cvikov')} – dni a dátumy ostanú, týždeň potom pripravíš odznova.`, 'Vymazať', 'Nechať'))) return;
     if (!d.settings) { toast('Na vymazanie treba aktualizovať Apps Script klienta'); return; }
@@ -507,6 +537,7 @@
       const out = await apiPost(c, { op: 'applyWeek', from: n, target: n, rows });
       if (!out.ok) throw new Error(out.error || 'Chyba skriptu');
       const failed = (out.results || []).filter((x) => !x.ok).length;
+      save(clearedKey(c.id), { n, rows: backup.filter((b, i) => out.results && out.results[i] && out.results[i].ok), at: Date.now() });
       await loadClient(c, true);
       toast(failed ? `T${n}: ${failed} ${plural(failed, 'cvik sa nevymazal', 'cviky sa nevymazali', 'cvikov sa nevymazalo')} (tabuľka sa medzitým zmenila)` : `T${n} je prázdny – môžeš ho pripraviť odznova`);
     } catch (err) {
@@ -855,12 +886,21 @@
     const actions = '';
     void nextN;
     const tb = `<div class="toolbar"><div class="legend">
+        ${!dr && clearedFor(c, d) ? `<div class="plan-hint">T${clearedFor(c, d).n} si vymazal. <button class="link" data-a="restore-week">Obnoviť pôvodný plán</button></div>` : ''}
         ${!dr && ps.missing && !ps.empty ? `<div class="plan-hint warn"><b>T${ps.n} ešte nemá plán</b> – pridaj ho cez „+“ vpravo v tabuľke.</div>` : ''}
         ${!dr && !ps.missing && unstarted ? `<div class="plan-hint"><b>T${lpW.n} je naplánovaný</b> – ešte necvičené.</div>` : ''}</div>
       ${actions}</div>`;
 
-    return top + snap + ins + (dr ? draftBanners(d, dr) : '') + tb + (model.rows.length ? `<div class="gridwrap">${renderGrid(c, d, model, g, dr)}</div>` : '<div class="empty">V tabuľke zatiaľ nie je žiadny plán.</div>') +
+    return top + snap + ins + (dr ? draftBanners(d, dr) : '') + tb + (model.rows.length || dr ? `<div class="gridwrap">${renderGrid(c, d, model, g, dr)}</div>` : emptyPlan(d)) +
       `<div class="app-version">Fitko · Tréner · verzia ${PANEL_VERSION || '?'}</div>`;
+  }
+
+  // Nový klient: tabuľka má týždne a dni, ale žiadne cviky → prvý týždeň priamo v paneli.
+  function emptyPlan(d) {
+    const w = d.weeks.find((x) => x.days.length);
+    if (!w) return '<div class="empty">V tabuľke chýbajú týždne (riadky „WEEK 1“, „DAY 1“…). Skopíruj do nej šablónu bloku a obnov panel.</div>';
+    return `<div class="empty first"><h2>Prvý týždeň</h2><p>Tabuľka je pripravená (${w.days.length} ${plural(w.days.length, 'deň', 'dni', 'dní')}), zatiaľ bez cvikov.</p>
+      <button class="btn" data-a="first-week" data-w="${w.n}">Naplánovať T${w.n}</button></div>`;
   }
 
   function draftBanners(d, dr) {
@@ -1048,14 +1088,17 @@
     const wkActs = (w) => (!dr && !weekStarted(w) ? `<span class="wkacts"><button class="link" data-a="edit-week" data-w="${w.n}">upraviť</button><button class="link muted" data-a="clear-week" data-w="${w.n}">vymazať</button></span>` : '');
     const head = `<thead><tr><th class="exc">Cvik</th>${cols.map(({ w, wi }) => `<th class="wk ${isNowWeek(w) ? 'cur' : ''}"><b>T${w.n}</b>${esc(weekRange(w))}${isNowWeek(w) ? ' · teraz' : weekStart(w) && weekStart(w) > todayIso() ? ' · naplánovaný' : ''}${wkActs(w)}</th>`).join('')}
       ${!dr && nextN ? `<th class="addcol"><button class="addwk" data-a="add-ask" aria-label="Pridať týždeň ${nextN}" title="Pridať týždeň ${nextN}">+</button></th>` : ''}
-      ${dr ? `<th class="draft"><div class="draft-head"><b>T${target} · ${dr.edit ? 'úprava' : 'nový'}</b><span>${esc(draftRange)}</span>
-        <div class="seg" role="group" aria-label="Predvyplnenie"><button class="${dr.mode === 'copy' ? 'on' : ''}" data-a="mode" data-m="copy">${dr.edit ? 'Plán' : `Kópia T${dr.from}`}</button><button class="${dr.mode === 'suggest' ? 'on' : ''}" data-a="mode" data-m="suggest">Návrh</button></div>
+      ${dr ? `<th class="draft"><div class="draft-head"><b>T${target} · ${dr.first ? 'nový' : dr.edit ? 'úprava' : 'nový'}</b><span>${esc(draftRange)}</span>
+        ${dr.first ? '' : `<div class="seg" role="group" aria-label="Predvyplnenie"><button class="${dr.mode === 'copy' ? 'on' : ''}" data-a="mode" data-m="copy">${dr.edit ? 'Plán' : `Kópia T${dr.from}`}</button><button class="${dr.mode === 'suggest' ? 'on' : ''}" data-a="mode" data-m="suggest">Návrh</button></div>`}
         ${dr.mode === 'suggest' ? `<label class="pct">cieľ objemu <select id="dr-pct" data-pct="1">${PCT_OPTIONS.map((v) => `<option value="${v}" ${Number(st.pct) === v ? 'selected' : ''}>+${String(v).replace('.', ',')} %</option>`).join('')}</select></label>` : ''}
       </div></th>` : ''}</tr></thead>`;
     const nCols = cols.length + 2; // + stĺpec nového týždňa alebo „+“
-    const body = model.days.map((dayN) => {
+    const fromW = dr ? d.weeks.find((w) => w.n === dr.from) : null;
+    const dayList = [...new Set(model.days.concat(dr ? (dr.extra || []).map((x) => x.day) : []))].sort((a, b) => a - b);
+    const freeDays = fromW ? fromW.days.map((x) => x.n).filter((n) => !dayList.includes(n) && !draftRows(c, d, dr).some((r) => r.day.n === n)) : [];
+    const body = dayList.map((dayN) => {
       const rows = model.rows.filter((r) => r.day === dayN);
-      const latest = rows.map((r) => r.cells[allCols[allCols.length - 1].w.n]).find(Boolean);
+      const latest = allCols.length ? rows.map((r) => r.cells[allCols[allCols.length - 1].w.n]).find(Boolean) : null;
       // deň v týždni: z posledného týždňa, kde má tento deň dátum
       const dd = d.weeks.slice().reverse().map((w) => w.days.find((x) => x.n === dayN && x.date)).find(Boolean);
       const dayDate = (latest && latest.day.date) || (dd && dd.date);
@@ -1102,7 +1145,7 @@
         out += `<tr class="addrow"><th class="exc">${canAdd ? `<button class="link" data-a="add-extra" data-day="${dayN}">+ cvik do Dňa ${dayN}</button>` : `<span class="muted small">${slot ? 'Nový cvik: treba aktualizovať Apps Script' : 'Deň je plný'}</span>`}</th><td colspan="${nCols - 1}"></td></tr>`;
       }
       return out;
-    }).join('');
+    }).join('') + (dr && freeDays.length && d.version >= 3 ? `<tr class="addrow"><th class="exc"><span class="muted small">Ďalší deň:</span> ${freeDays.map((n) => `<button class="link" data-a="add-extra" data-day="${n}">+ Deň ${n}</button>`).join(' ')}</th><td colspan="${nCols - 1}"></td></tr>` : '');
     return `<table class="g">${head}<tbody>${body}</tbody></table>`;
   }
 
@@ -1122,7 +1165,7 @@
     const target = dr.target || expectedTarget(d, d.weeks.findIndex((w) => w.n === dr.from));
     const failed = dr.failed && dr.failed.length;
     const busy = state.busy.send;
-    bar.innerHTML = `<div class="bar-in"><div class="info"><b>${failed ? `T${target}: ${dr.failed.length} ${plural(dr.failed.length, 'cvik čaká', 'cviky čakajú', 'cvikov čaká')}` : dr.edit ? `Úprava T${target}` : `Nový T${target}`}</b><span id="bar-sub">${esc(barText(c, d, dr))}</span></div>
+    bar.innerHTML = `<div class="bar-in"><div class="info"><b>${failed ? `T${target}: ${dr.failed.length} ${plural(dr.failed.length, 'cvik čaká', 'cviky čakajú', 'cvikov čaká')}` : dr.first ? `Prvý týždeň T${target}` : dr.edit ? `Úprava T${target}` : `Nový T${target}`}</b><span id="bar-sub">${esc(barText(c, d, dr))}</span></div>
       <button class="btn ghost" data-a="discard" ${busy ? 'disabled' : ''}>Zahodiť</button>
       <button class="btn" data-a="${failed ? 'retry-send' : 'send'}" ${busy || !d.settings ? 'disabled' : ''}>${busy ? 'Odosielam…' : failed ? 'Odoslať chýbajúce' : dr.edit ? 'Uložiť a poslať klientovi' : 'Odoslať klientovi'}</button></div>`;
   }
@@ -1454,6 +1497,14 @@
         if (!pick || !pick.fields) return;
         dr.rows[r.key] = { ...(dr.rows[r.key] || {}), name: r.e.name, edited: true, fields: { ...r.fields, sets: pick.fields.sets || r.fields.sets, weight: pick.fields.weight != null ? pick.fields.weight : r.fields.weight } };
       }); render(); break;
+      case 'first-week': {
+        const d = dataOf(c.id);
+        const n = Number(t.dataset.w);
+        putDraft(c, { sheet: d.sheet, from: n, target: n, edit: true, first: true, mode: 'copy', rows: {}, extra: [] });
+        render();
+        break;
+      }
+      case 'restore-week': await restoreWeek(c); break;
       case 'add-ask': state.pop = { kind: 'add', ...popAt(t, 'add') }; render(); break;
       case 'clear-week': await clearWeek(c, Number(t.dataset.w)); break;
       case 'add-week': {

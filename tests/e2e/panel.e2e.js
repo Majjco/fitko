@@ -183,11 +183,41 @@ const days = (n) => { const d = new Date(NOW); d.setDate(d.getDate() - n); retur
     const clr = H.posts.filter((p) => p.op === 'applyWeek').pop();
     assert(clr.target === 3 && clr.rows.length >= 4 && clr.rows.every((r) => r.fields.name === '' && r.expect), 'vymazať T3: všetky cviky s kontrolou názvu');
     assert(rowOf(3, 1)[3] === '' && rowOf(3, 2)[3] === '', 'T3 je v tabuľke prázdny');
+    await cp.click('[data-a=restore-week]');
+    await cp.waitForFunction(() => document.querySelector('th.wk [data-a=clear-week][data-w="3"]'));
+    assert(rowOf(3, 1)[3] === 'BENCH PRESS' && rowOf(3, 2)[3] === 'DEADLIFT', 'obnoviť vrátil vymazaný T3');
+    await cp.click('th.wk [data-a=clear-week][data-w="3"]');
+    await cp.click('.modal [data-m="1"]');
+    await cp.waitForFunction(() => !document.querySelector('th.wk [data-a=clear-week][data-w="3"]'));
     await cp.click('[data-a=add-ask]');
     assert((await cp.textContent('.addpop')).includes('Kópia T2'), '„+“ ponúkne kópiu alebo progres');
     await cp.click('[data-a=add-week][data-m=copy]');
     await cp.waitForSelector('th.draft');
     assert((await cp.textContent('th.draft')).includes('T3'), 'nový T3 ako kópia T2');
+    await cx.close();
+  }
+
+  // 9c) nový klient: týždne a dni bez cvikov → prvý týždeň priamo v paneli
+  {
+    const cx = await browser.newContext({ viewport: { width: 1366, height: 950 } });
+    const cp = await cx.newPage(); await cp.clock.setFixedTime(NOW);
+    cp.on('pageerror', (e) => errors.push(e.message));
+    const E = createMock({ title: 'Lucia' });
+    E.grid = E.grid.map((r) => { const x = r.slice(); for (let i = 3; i < x.length; i++) if (!/^EXERCISE/.test(x[i])) x[i] = ''; return x; });
+    await route(cp, null, { E });
+    await cp.goto(link('E'));
+    await cp.fill('#lg-user', 'trener'); await cp.fill('#lg-pass', 'x'); await cp.click('button[type=submit]');
+    await cp.click('.ccard[data-a=open]');
+    await cp.waitForSelector('[data-a=first-week]');
+    assert((await cp.textContent('.ccard-name, h1')).length > 0 && (await cp.textContent('.empty.first')).includes('Prvý týždeň'), 'nový klient: ponuka prvého týždňa');
+    await cp.click('[data-a=first-week]');
+    await cp.click('[data-a=add-extra][data-day="1"]');
+    await cp.fill('tr.newrow input[data-f=name]', 'Goblet squat');
+    await cp.fill('tr.newrow input[data-f=weight]', '16'); await cp.locator('tr.newrow input[data-f=weight]').blur();
+    await cp.click('#bar [data-a=send]');
+    await cp.waitForSelector('th.draft', { state: 'detached' });
+    const fw = E.posts.find((p) => p.op === 'applyWeek');
+    assert(fw && fw.target === 1 && fw.rows.some((r) => r.day === 1 && r.expect === '' && r.fields.name === 'GOBLET SQUAT'), 'prvý týždeň zapísaný do T1');
     await cx.close();
   }
 
