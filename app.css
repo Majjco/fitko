@@ -567,3 +567,4 @@ html, body { overflow-x: clip; }
 :root[data-theme="matrix"] .weigh .stepper input { font-size: 26px; letter-spacing: -.04em; }
 .dayc.miss .n { color: var(--down); }
 .badge.miss { background: rgba(255, 107, 107, .14); color: var(--down); }
+@media (max-width: 380px) { :root[data-theme="matrix"] .weigh .stepper input { font-size: 21px; } }

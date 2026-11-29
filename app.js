@@ -51,6 +51,13 @@
     flushing: false,
   };
   if (state.plan && !state.plan.v2) state.plan = null;
+  // poškodené / starý tvar dát v pamäti telefónu → bezpečné predvolené hodnoty (apka sa nezasekne)
+  if (state.plan && !Array.isArray(state.plan.weeks)) state.plan = null;
+  if (!state.history || !Array.isArray(state.history.sheets)) state.history = { fetchedAt: 0, sheets: [] };
+  if (state.live && (typeof state.live.ex !== 'object' || !state.live.ex || !state.live.key)) state.live = null;
+  state.queue = (Array.isArray(state.queue) ? state.queue : []).filter((q) => q && typeof q === 'object' && q.key);
+  for (const [k, v] of Object.entries(state.local || {})) if (!v || typeof v !== 'object' || typeof v.fields !== 'object') delete state.local[k];
+  { const st0 = load('fitko.liveStash', {}); let bad = false; for (const k of Object.keys(st0)) if (!st0[k] || typeof st0[k].ex !== 'object' || !st0[k].ex) { delete st0[k]; bad = true; } if (bad) save('fitko.liveStash', st0); }
 
   function load(key, fallback) {
     try {
@@ -145,8 +152,8 @@
   }
   const ABBR = /\b(db|bb|kb|ez|ohp|rdl|trx|bw|sl|sldl|ghr|hip|cg)\b/g;
   function cap(s) {
-    const t = String(s || '').trim().toLowerCase();
-    return (t.charAt(0).toUpperCase() + t.slice(1)).replace(ABBR, (m) => (m === 'hip' ? m : m.toUpperCase()));
+    const t = String(s || '').trim().toLowerCase().replace(ABBR, (m) => (m === 'hip' ? m : m.toUpperCase()));
+    return t.charAt(0).toUpperCase() + t.slice(1);
   }
   const niceName = (name) => splitParts(name).map(cap).join(' + ');
   function toast(msg) {
@@ -172,7 +179,7 @@
     url.searchParams.set('token', state.config.token);
     for (const [k, v] of Object.entries(params || {})) if (v) url.searchParams.set(k, v);
     let res, data;
-    try { res = await fetch(url.toString(), { redirect: 'follow' }); } catch (_) { throw new Error(state.plan ? 'Bez spojenia – skontroluj internet. Plán je z poslednej návštevy.' : 'Bez spojenia – skontroluj internet a skús znova.'); }
+    try { res = await fetchT(url.toString(), { redirect: 'follow' }, 30000); } catch (_) { throw new Error(state.plan ? 'Bez spojenia – skontroluj internet. Plán je z poslednej návštevy.' : 'Bez spojenia – skontroluj internet a skús znova.'); }
     try { data = await res.json(); } catch (_) { throw new Error('Skript odpovedal chybou – skús znova o chvíľu.'); }
     if (!data.ok) throw new Error(data.error || 'Chyba skriptu');
     return data;
@@ -203,7 +210,7 @@
     else if (gid) url.searchParams.set('gid', gid);
     url.searchParams.set('_', Date.now());
     let res, text;
-    try { res = await fetch(url.toString()); text = await res.text(); } catch (_) { throw new Error(state.plan ? 'Bez spojenia – skontroluj internet. Plán je z poslednej návštevy.' : 'Bez spojenia – skontroluj internet a skús znova.'); }
+    try { res = await fetchT(url.toString(), {}, 30000); text = await res.text(); } catch (_) { throw new Error(state.plan ? 'Bez spojenia – skontroluj internet. Plán je z poslednej návštevy.' : 'Bez spojenia – skontroluj internet a skús znova.'); }
     const start = text.indexOf('{');
     const end = text.lastIndexOf('}');
     if (start < 0) throw new Error('Tabuľka nie je zdieľaná pre „každého s odkazom“');
@@ -332,8 +339,26 @@
     save(LS.queue, state.queue);
     flushQueue().then(render);
   }
+  // Cvik v pláne, ku ktorému lokálny zápis patrí (rovnaký týždeň, deň, miesto a meno), inak null
+  function slotFor(k, e) {
+    const [sheet, w, d, i] = k.split('|');
+    if (!state.plan || sheet !== state.plan.sheet) return null;
+    const week = state.plan.weeks.find((x) => x.n === Number(w));
+    const day = week && week.days.find((x) => x.n === Number(d));
+    const ex = day && day.exercises.find((x) => x.idx === Number(i));
+    return ex && (!e.name || nameKey(e.name) === nameKey(ex.name)) ? { week, day, ex } : null;
+  }
+  function requeue(k, e) {
+    const s0 = slotFor(k, e);
+    if (!s0) return;
+    e.status = 'pending'; e.error = null;
+    enqueue({ key: k, sheet: state.plan.sheet, week: s0.week.n, day: s0.day.n, ex: s0.ex.idx, col: s0.ex.col, name: s0.ex.name, fields: e.fields });
+  }
   function saveExercise(week, day, ex, fields) {
     const key = exKey(week.n, day.n, ex.idx);
+    // neodoslaný zápis iného cviku na tomto mieste (tréner cvik zmenil) sa neprepíše – ostane v pruhu
+    const prevE = state.local[key];
+    if (prevE && prevE.status === 'error' && prevE.name && nameKey(prevE.name) !== nameKey(ex.name)) state.local[key + '|stary|' + Date.now()] = prevE;
     state.local[key] = { fields, name: ex.name, status: hasWrite() ? 'pending' : 'local' };
     save(LS.local, state.local);
     if (hasWrite()) enqueue({ key, sheet: state.plan.sheet, week: week.n, day: day.n, ex: ex.idx, col: ex.col, name: ex.name, fields });
@@ -365,6 +390,12 @@
   function isoMinus(days) { const d = new Date(); d.setDate(d.getDate() - days); return isoDate(d); }
 
   let retryTimer = null;
+  // fetch s časovým limitom – zaseknutá požiadavka nesmie blokovať apku
+  async function fetchT(url, opts, ms) {
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const to = setTimeout(() => ctl && ctl.abort(), ms || 25000);
+    try { return await fetch(url, { ...(opts || {}), signal: ctl ? ctl.signal : undefined }); } finally { clearTimeout(to); }
+  }
   async function flushQueue() {
     if (!hasWrite() || state.flushing || !state.queue.length) return;
     state.flushing = true;
@@ -387,8 +418,19 @@
             data = await res.json();
           } finally { clearTimeout(to); }
         } catch (_) {
+          state.queueFails = (state.queueFails || 0) + 1;
           break; // offline / chyba servera – skúsime neskôr
         }
+        if (!data || typeof data !== 'object') { state.queueFails = (state.queueFails || 0) + 1; break; }
+        const final = data.ok || data.conflict || /nesprávn|nenašiel|zlé číslo|chýba|neznáma|hárok/i.test(String(data.error || '')) || (item.tries || 0) >= 4;
+        if (!final) {
+          // dočasná chyba skriptu (napr. zámok tabuľky) – nechaj vo fronte a skús neskôr
+          item.tries = (item.tries || 0) + 1;
+          save(LS.queue, state.queue);
+          state.queueFails = (state.queueFails || 0) + 1;
+          break;
+        }
+        state.queueFails = 0;
         // odstráň presne túto položku (počas odosielania mohla pribudnúť novšia verzia toho istého cviku)
         const i = state.queue.indexOf(item);
         if (i >= 0) state.queue.splice(i, 1);
@@ -556,7 +598,11 @@
   function lastTrainingDate() {
     let last = null;
     for (const week of state.plan.weeks) for (const day of week.days) {
-      if (day.date && day.date <= todayIso() && dayStarted(week, day) && (!last || day.date > last)) last = day.date;
+      if (!dayStarted(week, day)) continue;
+      // deň bez dátumu: dátum, kedy klient tréning začal
+      const ss = state.sessions[dayKey(week.n, day.n)];
+      const dt = day.date || (ss && ss.startedAt ? isoDate(new Date(ss.startedAt)) : null);
+      if (dt && dt <= todayIso() && (!last || dt > last)) last = dt;
     }
     return last;
   }
@@ -622,6 +668,11 @@
     const live = liveFor(week, day);
     let cur = live.ex[ex.idx];
     if (cur && cur.name && nameKey(cur.name) !== nameKey(ex.name)) { delete live.ex[ex.idx]; cur = null; } // tréner cvik zmenil
+    if (!cur) {
+      // tréner cvik len presunul: rozpísané hodnoty nájdi podľa mena na pôvodnom mieste
+      const moved = Object.entries(live.ex).find(([i, x]) => x && x.name && Number(i) !== ex.idx && nameKey(x.name) === nameKey(ex.name) && !day.exercises.some((q) => q.idx === Number(i) && nameKey(q.name) === nameKey(x.name)));
+      if (moved) { delete live.ex[moved[0]]; live.ex[ex.idx] = moved[1]; cur = moved[1]; }
+    }
     if (!cur || !cur.cur || cur.cur.sets == null) {
       const info = planInfo(ex);
       const last = findLast(week, day, ex);
@@ -663,8 +714,9 @@
     if (only) return /^s/.test(only[2]) ? Math.round(toNum(only[1])) : Math.round(toNum(only[1]) * 60);
     const dp = fromText(String(day.note || '').toLowerCase());
     if (dp) return dp;
-    const info = planInfo(ex);
-    return info && info.max <= 6 ? 150 : 90;
+    const ps0 = C.parseSets(ex.planned.sets);
+    const mx = ps0 && ps0.sets && ps0.sets.length ? Math.max(...ps0.sets.map((x) => x.max)) : null;
+    return mx && mx <= 6 ? 150 : 90; // ťažké nízke opakovania (aj „2x5 + 1x3“) → dlhšia pauza
   }
   // Zápis do tabuľky v doterajšom tvare: „3x10“, váha, RPE.
   function composeFields(ex, st) {
@@ -764,8 +816,9 @@
     let out = '';
     if (state.error) out += `<div class="banner err"><div style="flex:1"><b>Nepodarilo sa načítať plán.</b><br>${esc(state.error)}</div><button data-action="refresh">Skúsiť znova</button></div>`;
     const failed = Object.entries(state.local).filter(([k, e]) => !k.startsWith('weight|') && e.status === 'error');
-    if (failed.length) out += `<div class="banner err"><div style="flex:1"><b>Nezapísané do tabuľky:</b>${failed.map(([, e]) => `<br>${esc(niceName(e.name || 'cvik'))} – ${esc(doneSummary(e.fields))}${e.error ? ` <small>(${esc(e.error)})</small>` : ''}`).join('')}<br><small>Zapíš ich znova pri správnom cviku.</small></div><button data-action="dismiss-failed">Rozumiem</button></div>`;
-    if (state.queue.length) out += `<div class="banner warn"><div style="flex:1">Čaká na odoslanie do tabuľky: <b>${state.queue.length}</b></div><button data-action="flush">Odoslať</button></div>`;
+    const friendlyErr = (e) => (/exception|lock|timeout|service|internal/i.test(String(e || '')) ? 'chyba skriptu' : e);
+    if (failed.length) out += `<div class="banner err"><div style="flex:1"><b>Nezapísané do tabuľky:</b>${failed.map(([, e]) => `<br>${esc(niceName(e.name || 'cvik'))} – ${esc(doneSummary(e.fields))}${e.error ? ` <small>(${esc(friendlyErr(e.error))})</small>` : ''}`).join('')}<br><small>Pri zmenenom cviku zapíš výsledok znova pri správnom cviku.</small></div><div class="bcol"><button data-action="retry-failed">Skúsiť znova</button><button data-action="dismiss-failed">Rozumiem</button></div></div>`;
+    if (state.queue.length) out += `<div class="banner warn"><div style="flex:1">Čaká na odoslanie do tabuľky: <b>${state.queue.length}</b>${(state.queueFails || 0) >= 3 ? '<br><small>Odoslanie sa opakovane nedarí – skontroluj signál alebo nastavenie skriptu. Nič sa nestratí.</small>' : ''}</div><button data-action="flush">Odoslať</button></div>`;
     return out;
   }
   function renderLoading() {
@@ -1398,7 +1451,7 @@
       render();
       try {
         const data = await blobToBase64(d.blob);
-        const res = await fetch(state.config.scriptUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ token: state.config.token, photo: { date, data } }) });
+        const res = await fetchT(state.config.scriptUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ token: state.config.token, photo: { date, data } }) }, 90000);
         const out = await res.json();
         if (!out.ok) throw new Error(out.error || 'Chyba');
         d.status = 'done';
@@ -1602,7 +1655,13 @@
     switch (action) {
       case 'refresh': refresh(); break;
       case 'dismiss-failed':
-        for (const [k, e] of Object.entries(state.local)) if (!k.startsWith('weight|') && e.status === 'error') delete state.local[k];
+        // potvrdené zmiznú len zápisy k cviku, ktorý už v pláne nie je; ostatné sa pošlú znova
+        for (const [k, e] of Object.entries(state.local)) if (!k.startsWith('weight|') && e.status === 'error') { if (slotFor(k, e)) requeue(k, e); else delete state.local[k]; }
+        save(LS.local, state.local);
+        render();
+        break;
+      case 'retry-failed':
+        for (const [k, e] of Object.entries(state.local)) if (!k.startsWith('weight|') && e.status === 'error' && slotFor(k, e)) requeue(k, e);
         save(LS.local, state.local);
         render();
         break;
@@ -1766,6 +1825,7 @@
         const fields = { sets: val('sets'), weight: val('weight'), rpe: val('rpe').replace(/(\d)\.(\d)/g, '$1,$2'), note: val('note') };
         if (!hasAny(fields) && !fields.note) { toast('Najprv vyplň aspoň váhu alebo RPE'); return; }
         if (performance.now() < saveLock) break;
+        if (weightParts(fields.weight).some((v) => v > 500)) { toast('Skontroluj váhu – ' + fields.weight + ' kg je veľa'); break; }
         saveLock = performance.now() + 800;
         const rec = recordFor(week, day, ex, fields);
         if (rec) setTimeout(() => toast(`Nový rekord: ${recText(rec)} 🏆`), 50);
