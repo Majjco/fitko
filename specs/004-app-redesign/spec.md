@@ -152,3 +152,23 @@ Rovnaký princíp ako v Progrese (spec 005): čo najmenej textu a sekcií.
 - Dochádzka v Progrese ráta aj čiastočne odcvičený tréning; séria týždňov sa po dlhej pauze
   vynuluje; ± váhy pod 15 kg po celých kg; RPE sa zapisuje s desatinnou čiarkou; chyby po slovensky
   a po návrate signálu sa plán obnoví sám; X v tréningu otvorenom z Týždňa vráti do Týždňa.
+
+## Opravy zo stres testov (v29, 2026-11-29)
+
+- Fronta zápisov: počas odosielania sa dá ten istý cvik uložiť znova bez straty iného zápisu;
+  zaseknutá požiadavka má limit 25 s a fronta sa sama skúša každých 30 s.
+- Obnovenie plánu počas uloženia už nezmaže práve uložený výsledok; zápis, ktorý tabuľka odmietla
+  (tréner zmenil cvik), ostane viditeľný v pruhu „Nezapísané do tabuľky“.
+- Rozpísané hodnoty patria k cviku podľa mena; desatinná čiarka pri písaní váhy prežije
+  prekreslenie; váha nad 500 kg sa neuloží bez opravy; poznámka zo zápisu sa pri úprave neprepíše.
+- Jednoduchý formulár len pre rovnaké série s opakovaniami (pyramída „10, 9, 8“ a cviky na čas →
+  Iný zápis). Rozpracovaný tréning sa po 12 h neotvára sám a nezmyselné trvanie sa nepredvyplní;
+  minúty a RPE v súhrne prežijú prekreslenie.
+- Nastavenia: rozpísané polia sa nestratia; odkaz #setup= overí skript a pri zmene sa opýta.
+- Poškodené dáta v pamäti telefónu apku nezaseknú; plná pamäť sa ohlási.
+- Dni bez dátumu sa v histórii zoraďujú podľa týždňa; „Ok“ bez váhy ráta váhu z plánu aj v Progrese;
+  vynechaný deň v Týždni je označený; skratky (DB, OHP, RDL) ostávajú veľkými písmenami.
+- 2.–3. kolo: dočasné chyby skriptu sa opakujú (konečné sú len konflikty a chyby nastavenia), jedna
+  chybná položka neblokuje ostatné; pruh „Nezapísané“ má „Skúsiť znova“ a „Rozumiem“ (konflikt sa
+  zahodí, inak hodnoty ostanú v telefóne); rozpísané hodnoty idú s cvikom aj pri presune či výmene
+  poradia; tvar dát v pamäti sa pri štarte overí; časové limity aj pre načítanie plánu a fotky.
