@@ -166,25 +166,29 @@
   // ---------------------------------------------------------------------------
   // Komunikácia so skriptom klienta
   // ---------------------------------------------------------------------------
+  // Sieťové a serverové chyby po slovensky (namiesto „Failed to fetch“ či „Unexpected token“).
+  async function fetchJson(url, opts) {
+    let res;
+    try { res = await fetch(url, opts); } catch (_) { throw new Error('Bez spojenia so skriptom – skontroluj internet a skús znova'); }
+    try { return await res.json(); } catch (_) { throw new Error(`Skript odpovedal chybou${res.status && res.status !== 200 ? ` (HTTP ${res.status})` : ''} – skús znova neskôr alebo skontroluj jeho nasadenie`); }
+  }
   async function apiGet(c, sheet) {
     const url = new URL(c.scriptUrl);
     url.searchParams.set('token', state.cred.pass);
     url.searchParams.set('user', state.cred.user);
     if (sheet) url.searchParams.set('sheet', sheet);
-    const res = await fetch(url.toString());
-    const data = await res.json();
+    const data = await fetchJson(url.toString());
     if (!data.ok) throw new Error(data.error || 'Chyba skriptu');
     if (data.role !== 'coach') throw new Error('Tieto údaje nie sú prihlásenie trénera');
     return data;
   }
   async function apiPost(c, body) {
     const d = dataOf(c.id);
-    const res = await fetch(c.scriptUrl, {
+    return fetchJson(c.scriptUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ ...body, sheet: d && d.sheet, token: state.cred.pass, user: state.cred.user }),
     });
-    return res.json();
   }
 
   async function loadClient(c, quiet) {
@@ -234,7 +238,9 @@
   const weekHasEx = (w) => w.days.some((d) => d.exercises.length);
   function weekRange(w) {
     const dates = w.days.map((d) => d.date).filter(Boolean);
-    return dates.length ? `${formatDate(dates[0], false)} – ${formatDate(dates[dates.length - 1], false)}` : '';
+    if (!dates.length) return '';
+    const a = formatDate(dates[0], false), b = formatDate(dates[dates.length - 1], false);
+    return a === b ? a : `${a} – ${b}`;
   }
   function currentWeekIdx(d) {
     const t = todayIso();
@@ -288,11 +294,15 @@
   function insightsOf(c, d, model) {
     const seen = new Set(load(seenKey(c.id), []));
     const g = { up: [], same: [], down: [], fatigue: [], notes: [], unseen: [] };
+    // cviky, ktoré už v pláne nie sú (posledný odcvičený týždeň ich nemá), sa do trendov nerátajú
+    const doneWis = model.cols.filter(({ w }) => w.days.some((x) => x.exercises.some((e) => hasAny(e.done)))).map(({ wi }) => wi);
+    const lastDoneWi = doneWis.length ? Math.max(...doneWis) : -1;
     for (const r of model.rows) {
-      if (r.trend.kind === 'up') g.up.push(r.key);
+      const live = r.lastWi >= lastDoneWi;
+      if (!live) { /* len poznámky */ } else if (r.trend.kind === 'up') g.up.push(r.key);
       else if (r.trend.kind === 'down') g.down.push(r.key);
       else if (r.trend.kind === 'same') g.same.push(r.key);
-      if (r.trend.fatigue) g.fatigue.push(r.key);
+      if (live && r.trend.fatigue) g.fatigue.push(r.key);
       for (const cell of Object.values(r.cells)) {
         const id = noteId(cell.w.n, cell.day.n, cell.e);
         if (cell.e.done.note && !seen.has(id)) { if (!g.notes.includes(r.key)) g.notes.push(r.key); g.unseen.push(id); }
@@ -401,10 +411,11 @@
     return drows.filter((r) => (r.borrowed ? !r.skip : r.skip || !sameFields(r.fields, r.e.planned))).length + (dr.extra || []).filter((x) => x.fields.name.trim()).length;
   }
   function freeSlot(d, dr, dayN) {
-    const w = d.weeks.find((x) => x.n === dr.from);
-    const day = w && w.days.find((x) => x.n === dayN);
+    const wi = d.weeks.findIndex((x) => x.n === dr.from);
+    const day = wi >= 0 && d.weeks[wi].days.find((x) => x.n === dayN);
     if (!day) return null;
-    const used = new Set(day.exercises.map((e) => e.col).concat((dr.extra || []).filter((x) => x.day === dayN).map((x) => x.col)));
+    const tpl = templateDays(d, wi).find((x) => x.day.n === dayN);
+    const used = new Set((tpl ? tpl.day.exercises : []).map((e) => e.col).concat((dr.extra || []).filter((x) => x.day === dayN).map((x) => x.col)));
     return day.slots.find((col) => !used.has(col)) || null;
   }
   function doneSignature(d, from) {
@@ -432,7 +443,27 @@
       const failedKeys = new Set((dr.failed || []).map((f) => f.key));
       const want = (k, changed) => (retry ? failedKeys.has(k) : changed);
       const send = [];
-      for (const r of draftRows(c, d, dr)) {
+      const tw = dr.target ? d.weeks.find((w) => w.n === dr.target) : null;
+      if (tw) {
+        // Týždeň už v tabuľke je (úprava alebo opakovanie po chybe): pošli len to, čo sa od tabuľky
+        // líši, a ako `expect` daj názov, ktorý v bunke naozaj je – nič sa nezapíše dvakrát a
+        // neprepíšu sa ani úpravy urobené po čiastočnom zlyhaní.
+        const cellAt = (dayN, col) => { const dd = tw.days.find((x) => x.n === dayN); return (dd && dd.exercises.find((x) => x.col === col)) || null; };
+        const push = (key, dayN, col, want2) => {
+          const cur = cellAt(dayN, col);
+          const curName = cur ? cur.name : '';
+          if (!want2) {
+            if (cur) send.push({ key, day: dayN, col, expect: curName, fields: { name: '', sets: '', weight: '', rpe: '', note: '' } });
+            return;
+          }
+          if (cur && nameKey(cur.name) === nameKey(want2.name) && sameFields(want2, cur.planned)) return;
+          const fields = { sets: want2.sets, weight: want2.weight, rpe: want2.rpe, note: want2.note };
+          if (!cur || nameKey(cur.name) !== nameKey(want2.name)) fields.name = want2.name;
+          send.push({ key, day: dayN, col, expect: curName, fields });
+        };
+        for (const r of draftRows(c, d, dr)) push(r.key, r.day.n, r.e.col, r.skip ? null : { ...r.fields, name: r.e.name });
+        for (const x of dr.extra || []) if (x.fields.name.trim()) push('x:' + x.id, x.day, x.col, { ...x.fields, name: x.fields.name.trim().toUpperCase() });
+      } else for (const r of draftRows(c, d, dr)) {
         if (r.borrowed) {
           if (!r.skip && want(r.key, true)) send.push({ key: r.key, day: r.day.n, col: r.e.col, expect: '', fields: { name: r.e.name, sets: r.fields.sets, weight: r.fields.weight, rpe: r.fields.rpe, note: r.fields.note } });
           continue;
@@ -445,7 +476,7 @@
           send.push({ key: r.key, day: r.day.n, col: r.e.col, expect: r.e.name, fields: { sets: r.fields.sets, weight: r.fields.weight, rpe: r.fields.rpe, note: r.fields.note } });
         }
       }
-      for (const x of dr.extra || []) {
+      if (!tw) for (const x of dr.extra || []) {
         const k = 'x:' + x.id;
         if (x.fields.name.trim() && want(k, true)) {
           send.push({ key: k, day: x.day, col: x.col, expect: '', fields: { name: x.fields.name.trim().toUpperCase(), sets: x.fields.sets, weight: x.fields.weight, rpe: x.fields.rpe, note: x.fields.note } });
@@ -518,7 +549,7 @@
     refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>',
     back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
     close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
-    logout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h4v16h-4M10 17l5-5-5-5M15 12H3"/></svg>',
+    logout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H5v16h4M14 17l5-5-5-5M19 12H9"/></svg>',
   };
 
   function render() {
@@ -719,13 +750,11 @@
     if (!d.settings) out += '<div class="banner warn"><div><b>Na odoslanie treba aktualizovať Apps Script klienta</b> (návod v README). Týždeň si môžeš pripraviť aj teraz – ostane uložený v prehliadači.</div></div>';
     if (dr.stale) out += '<div class="banner warn"><div><b>Klient medzitým zapísal nové výsledky.</b> Návrh sa prepočítal – skontroluj ho a odošli znova.</div></div>';
     if (dr.failed && dr.failed.length) {
-      const src = d.weeks.find((w) => w.n === dr.from);
+      const rowsNow = draftRows(client(), d, dr);
       const nameOf = (key) => {
         if (key.startsWith('x:')) { const x = (dr.extra || []).find((q) => 'x:' + q.id === key); return 'nový cvik ' + nice(x ? x.fields.name : ''); }
-        const [dayN, col] = key.split('|').map(Number);
-        const day = src.days.find((x) => x.n === dayN);
-        const e = day && day.exercises.find((x) => x.col === col);
-        return `Deň ${dayN} · ${nice(e ? e.name : '')}`;
+        const r = rowsNow.find((q) => q.key === key);
+        return `Deň ${key.split('|')[0]} · ${nice(r ? r.e.name : '')}`;
       };
       out += `<div class="banner err"><div><b>${dr.edit ? 'Tieto zmeny sa nezapísali:' : `Týždeň ${dr.target} je v tabuľke, ale tieto cviky sa nezapísali:`}</b><ul class="failed">${dr.failed.map((f) => `<li>${esc(nameOf(f.key))} – ${esc(f.error || 'chyba')}</li>`).join('')}</ul></div></div>`;
     }
@@ -772,6 +801,29 @@
     return { rec, block, recentE, recentV, best, tip };
   }
 
+  // Objem cviku: v kg, a keď kg chýba (vlastná váha), v opakovaniach.
+  function volOf(name, planned, done) {
+    const parts = C.volume(name, planned, done).filter(Boolean);
+    const kg = parts.filter((x) => x.unit === 'kg').reduce((a, x) => a + x.value, 0);
+    if (kg > 0) return { value: kg, unit: 'kg' };
+    const reps = parts.reduce((a, x) => a + x.value, 0);
+    return reps > 0 ? { value: reps, unit: 'opak.' } : null;
+  }
+  // Odhad objemu plánu: pri rozsahu opakovaní („3x8-10“) počítaj s minulým výkonom (v rozsahu),
+  // nie so spodnou hranicou – inak by návrh vyzeral ako pokles.
+  function planVolume(name, f, src) {
+    const p = C.parseSets(f.sets);
+    if (splitParts(name).length === 1 && p && p.sets && p.sets.some((x) => x.max > x.min) && src) {
+      const ds = C.parseSets(src.done.sets);
+      const got = C.topReps(ds && ds.ok ? src.planned.sets : src.done.sets);
+      if (got) {
+        const reps = p.sets.map((x) => Math.min(x.max, Math.max(x.min, got)));
+        return volOf(name, f, { sets: reps.join(', '), weight: f.weight });
+      }
+    }
+    return volOf(name, f, f);
+  }
+
   function cellHtml(r, col, prevCol) {
     const cell = r.cells[col.w.n];
     if (!cell) return '<td class="cell empty"></td>';
@@ -785,13 +837,16 @@
         <span class="w">${esc(prettyNum(e.planned.weight) || '–')}${isNumW(e.planned.weight) ? ' kg' : ''}${notes ? `<span class="nts">${notes}</span>` : ''}</span>
         <span class="s">plán ${esc(prettySets(e.planned.sets))}${e.planned.rpe ? ' · RPE ' + esc(prettyNum(e.planned.rpe)) : ''}</span></button></td>`;
     }
-    const v = C.totalKg(C.volume(e.name, e.planned, e.done));
+    const vo = volOf(e.name, e.planned, e.done);
+    const v = vo ? vo.value : 0;
     const pc = prevCol && r.cells[prevCol.w.n];
-    const pv = pc && hasAny(pc.e.done) ? C.totalKg(C.volume(pc.e.name, pc.e.planned, pc.e.done)) : 0;
+    const pvo = pc && hasAny(pc.e.done) ? volOf(pc.e.name, pc.e.planned, pc.e.done) : null;
+    const pv = pvo && vo && pvo.unit === vo.unit ? pvo.value : 0;
     const cls = pv && v ? (v > pv * 1.005 ? 'up' : v < pv * 0.995 ? 'down' : '') : '';
-    const vl = v ? `<span class="v">objem <b>${esc(C.formatVolume(v))}</b>${pv ? ` <span class="p ${cls}">${esc(C.formatPct(v / pv - 1))}</span>` : ''}</span>` : '';
+    const vl = v ? `<span class="v">objem <b>${esc(C.formatVolume(v))}</b>${vo.unit === 'kg' ? '' : ' opak.'}${pv ? ` <span class="p ${cls}">${esc(C.formatPct(v / pv - 1))}</span>` : ''}</span>` : '';
+    const shownW = e.done.weight || (/^ok\.?$/i.test(String(e.done.sets).trim()) ? e.planned.weight : '');
     const rc = r.stats && r.stats.rec[col.w.n];
-    return `<td class="cell ${cls} ${rc ? 'rec' : ''}"><span class="w">${esc(prettyNum(e.done.weight) || '–')}${isNumW(e.done.weight) ? ' kg' : ''}${rc ? `<span class="trophy" title="rekord: ${esc(C.recordChip(rc))}">🏆</span>` : ''}${notes ? `<span class="nts">${notes}</span>` : ''}</span>
+    return `<td class="cell ${cls} ${rc ? 'rec' : ''}"><span class="w">${esc(prettyNum(shownW) || '–')}${isNumW(shownW) ? ' kg' : ''}${rc ? `<span class="trophy" title="rekord: ${esc(C.recordChip(rc))}">🏆</span>` : ''}${notes ? `<span class="nts">${notes}</span>` : ''}</span>
       <span class="s">${esc(e.done.sets === 'Ok' ? 'Ok' : prettySets(e.done.sets))}${e.done.rpe ? ' · RPE ' + esc(prettyNum(e.done.rpe)) : ''}</span>${vl}${e.done.note ? `<span class="cn">„${esc(e.done.note)}“</span>` : ''}</td>`;
   }
 
@@ -817,11 +872,15 @@
       return `<td class="draft skipped"><div class="dcell"><span class="muted">vynechané</span><button class="link" data-a="unskip" data-k="${key}">vrátiť</button></div></td>`;
     }
     const f = dRow.fields, base = dRow.e.planned;
-    const wNew = C.parseWeight(String(f.weight).split(/\s+a\s+/)[0]), wOld = C.parseWeight(String(base.weight).split(/\s+a\s+/)[0]);
+    // zmena váhy oproti minulému výkonu (ako „pridaj / uber“ v mriežke), inak oproti plánu
+    const srcW = dRow.src && dRow.src.done.weight ? dRow.src.done.weight : base.weight;
+    const wNew = C.parseWeight(String(f.weight).split(/\s+a\s+/)[0]), wOld = C.parseWeight(String(srcW).split(/\s+a\s+/)[0]);
     const dw = wNew && wOld && wNew.lo && wOld.lo ? wNew.lo - wOld.lo : 0;
-    const lastDone = dRow.src ? C.totalKg(C.volume(dRow.e.name, dRow.src.planned, dRow.src.done)) : 0;
-    const nv = C.totalKg(C.volume(dRow.e.name, f, f));
-    const volLine = nv ? `<span class="v">objem <b>${esc(C.formatVolume(nv))}</b>${lastDone ? ` <span class="p ${nv > lastDone * 1.005 ? 'up' : nv < lastDone * 0.995 ? 'down' : ''}">${esc(C.formatPct(nv / lastDone - 1))}</span>` : ''}</span>` : '';
+    const lv = dRow.src ? volOf(dRow.e.name, dRow.src.planned, dRow.src.done) : null;
+    const nvo = planVolume(dRow.e.name, f, dRow.src);
+    const nv = nvo ? nvo.value : 0;
+    const lastDone = lv && nvo && lv.unit === nvo.unit ? lv.value : 0;
+    const volLine = nv ? `<span class="v">objem <b>${esc(C.formatVolume(nv))}</b>${nvo.unit === 'kg' ? '' : ' opak.'}${lastDone ? ` <span class="p ${nv > lastDone * 1.005 ? 'up' : nv < lastDone * 0.995 ? 'down' : ''}">${esc(C.formatPct(nv / lastDone - 1))}</span>` : ''}</span>` : '';
     const from = dRow.borrowed ? `<span class="why fill">doplnené z T${dRow.borrowed}</span>` : '';
     const why = from + (dRow.st.edited ? '<span class="why">upravené</span>'
       : dr.mode === 'copy' ? (dRow.borrowed ? '' : `<span class="why">${dr.edit ? 'aktuálny plán' : `kópia T${dr.from}`}</span>`)
@@ -838,7 +897,8 @@
 
   function renderGrid(c, d, model, g, dr) {
     const allCols = model.cols;
-    const cols = dr && dr.edit ? allCols.filter(({ w }) => w.n !== dr.from) : allCols;
+    const hideN = dr ? (dr.edit ? dr.from : dr.target) : null;
+    const cols = hideN ? allCols.filter(({ w }) => w.n !== hideN) : allCols;
     const lpIdx = lastPlannedIdx(d);
     const lpUnstarted = lpIdx >= 0 && !d.weeks[lpIdx].days.some((x) => x.exercises.some((e) => hasAny(e.done)));
     const curIdx = currentWeekIdx(d);
@@ -859,7 +919,9 @@
     const body = model.days.map((dayN) => {
       const rows = model.rows.filter((r) => r.day === dayN);
       const latest = rows.map((r) => r.cells[allCols[allCols.length - 1].w.n]).find(Boolean);
-      const dayDate = latest && latest.day.date;
+      // deň v týždni: z posledného týždňa, kde má tento deň dátum
+      const dd = d.weeks.slice().reverse().map((w) => w.days.find((x) => x.n === dayN && x.date)).find(Boolean);
+      const dayDate = (latest && latest.day.date) || (dd && dd.date);
       let out = `<tr class="dayrow"><th class="exc">Deň ${dayN}${dayDate ? ` · ${DAY_NAMES[dateOf(dayDate).getDay()]}` : ''}</th><td colspan="${nCols - 1}"></td></tr>`;
       out += rows.map((r) => {
         const cls = focusSet ? (focusSet.includes(r.key) ? 'hl' : 'dim') : '';
@@ -1112,10 +1174,33 @@
       updateDraft((dr) => { const x = (dr.extra || []).find((q) => q.id === el.dataset.x); if (x) x.fields[el.dataset.f] = el.value; });
     }
   });
+  // Bublina (poznámka / úprava bunky) ide s bunkou aj pri posúvaní stránky alebo mriežky.
+  document.addEventListener('scroll', () => {
+    const p = state.pop;
+    const el = p && layer.querySelector('.pop');
+    if (!el) return;
+    const sel = p.kind === 'cell' ? `[data-a=cell][data-r="${CSS.escape(p.r)}"][data-w="${p.w}"]` : `[data-a=note][data-r="${CSS.escape(p.r)}"][data-w="${p.w}"]`;
+    const anchor = app.querySelector(sel);
+    if (!anchor) return;
+    const pos = popAt(anchor, p.kind);
+    p.top = pos.top; p.left = pos.left;
+    el.style.top = pos.top + 'px'; el.style.left = pos.left + 'px';
+  }, true);
+
+  // Klik hneď po písaní: blur vyvolá change ešte medzi mousedown a click. Keby sme prekreslili hneď,
+  // tlačidlo pod myšou by zmizlo a klik by sa stratil – preto počkáme na dokončenie kliknutia.
+  let pointerDown = false, renderAfterClick = false;
+  document.addEventListener('pointerdown', () => { pointerDown = true; }, true);
+  const pointerEnd = () => {
+    pointerDown = false;
+    if (renderAfterClick) { renderAfterClick = false; setTimeout(render, 0); }
+  };
+  document.addEventListener('pointerup', () => setTimeout(pointerEnd, 0), true);
+  document.addEventListener('pointercancel', pointerEnd, true);
   document.addEventListener('change', (e) => {
     const el = e.target;
     const c = client();
-    if (el.dataset.dk || el.dataset.x) render();
+    if (el.dataset.dk || el.dataset.x) { if (pointerDown) renderAfterClick = true; else render(); }
     else if (el.dataset.pct != null && c) saveSetting(c, 'progres_percent', Number(el.value));
     else if (el.dataset.step != null && c) saveSetting(c, 'krok:' + el.dataset.step, Number(el.value));
   });
@@ -1228,7 +1313,11 @@
       }
       case 'drop-extra': updateDraft((dr) => { dr.extra = (dr.extra || []).filter((x) => x.id !== t.dataset.x); }); render(); break;
       case 'discard':
-        if (await confirmBox('Zahodiť rozpracovaný týždeň? Do tabuľky sa nič nezapísalo.', 'Zahodiť', 'Pokračovať v úpravách')) { putDraft(c, null); render(); }
+        {
+          const drx = getDraft(c);
+          const msg = drx && drx.target && !drx.edit ? `Týždeň ${drx.target} už je v tabuľke. Zahodíš len zmeny, ktoré sa ešte nezapísali.` : drx && drx.edit ? 'Zahodiť úpravy? Tabuľka ostane, ako je.' : 'Zahodiť rozpracovaný týždeň? Do tabuľky sa nič nezapísalo.';
+          if (await confirmBox(msg, 'Zahodiť', 'Pokračovať v úpravách')) { putDraft(c, null); render(); }
+        }
         break;
       case 'send': await sendDraft(c, false); break;
       case 'retry-send': await sendDraft(c, true); break;
