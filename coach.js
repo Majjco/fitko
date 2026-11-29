@@ -400,9 +400,11 @@
           step: stepFor(d, e.name), pct,
         });
         const key = `${day.n}|${e.col}`;
-        const st = dr.rows[key] || {};
+        let st = dr.rows[key] || {};
+        // na tomto mieste je medzitým iný cvik → staré úpravy k nemu nepatria
+        if (st.name && nameKey(st.name) !== nameKey(e.name)) st = {};
         const fields = st.edited && st.fields ? { ...st.fields } : dr.mode === 'copy' ? { ...e.planned } : { ...s.fields };
-        out.push({ key, day, e, src, s, st, fields, skip: Boolean(st.skip), borrowed, rowKey: `${day.n}|${nameKey(e.name)}` });
+        out.push({ key, day, e, src, s, st, fields, skip: Boolean(st.skip) && !(dr.edit && !borrowed && hasAny(e.done)), borrowed, rowKey: `${day.n}|${nameKey(e.name)}` });
       }
     }
     return out;
@@ -449,20 +451,24 @@
         // líši, a ako `expect` daj názov, ktorý v bunke naozaj je – nič sa nezapíše dvakrát a
         // neprepíšu sa ani úpravy urobené po čiastočnom zlyhaní.
         const cellAt = (dayN, col) => { const dd = tw.days.find((x) => x.n === dayN); return (dd && dd.exercises.find((x) => x.col === col)) || null; };
-        const push = (key, dayN, col, want2) => {
+        // orig = čo v bunke má byť podľa toho, čo tréner videl ('' = prázdna bunka). Keď je tam iný
+        // cvik, pošle sa expect = orig a skript zápis odmietne (constitution II) – nič sa neprepíše.
+        const push = (key, dayN, col, want2, orig) => {
           const cur = cellAt(dayN, col);
           const curName = cur ? cur.name : '';
+          const known = !cur || nameKey(curName) === nameKey(orig) || (want2 && nameKey(curName) === nameKey(want2.name));
+          const expect = known ? curName : orig;
           if (!want2) {
-            if (cur) send.push({ key, day: dayN, col, expect: curName, fields: { name: '', sets: '', weight: '', rpe: '', note: '' } });
+            if (cur) send.push({ key, day: dayN, col, expect, fields: { name: '', sets: '', weight: '', rpe: '', note: '' } });
             return;
           }
           if (cur && nameKey(cur.name) === nameKey(want2.name) && sameFields(want2, cur.planned)) return;
           const fields = { sets: want2.sets, weight: want2.weight, rpe: want2.rpe, note: want2.note };
           if (!cur || nameKey(cur.name) !== nameKey(want2.name)) fields.name = want2.name;
-          send.push({ key, day: dayN, col, expect: curName, fields });
+          send.push({ key, day: dayN, col, expect, fields });
         };
-        for (const r of draftRows(c, d, dr)) push(r.key, r.day.n, r.e.col, r.skip ? null : { ...r.fields, name: r.e.name });
-        for (const x of dr.extra || []) if (x.fields.name.trim()) push('x:' + x.id, x.day, x.col, { ...x.fields, name: x.fields.name.trim().toUpperCase() });
+        for (const r of draftRows(c, d, dr)) push(r.key, r.day.n, r.e.col, r.skip ? null : { ...r.fields, name: r.e.name }, r.borrowed ? '' : r.e.name);
+        for (const x of dr.extra || []) if (x.fields.name.trim()) push('x:' + x.id, x.day, x.col, { ...x.fields, name: x.fields.name.trim().toUpperCase() }, '');
       } else for (const r of draftRows(c, d, dr)) {
         if (r.borrowed) {
           if (!r.skip && want(r.key, true)) send.push({ key: r.key, day: r.day.n, col: r.e.col, expect: '', fields: { name: r.e.name, sets: r.fields.sets, weight: r.fields.weight, rpe: r.fields.rpe, note: r.fields.note } });
@@ -555,7 +561,12 @@
   function render() {
     // zachovaj fokus, kurzor a posun mriežky aj stránky
     const act = document.activeElement;
-    const focusId = act && act.id && (app.contains(act) || layer.contains(act)) ? act.id : null;
+    const barEl = document.getElementById('bar');
+    const inUi = act && (app.contains(act) || layer.contains(act) || (barEl && barEl.contains(act)));
+    const focusId = inUi && act.id ? act.id : null;
+    // tlačidlá bez id (vynechať, späť na návrh…) – nájdeme ich po prekreslení podľa data-* atribútov
+    const focusSel = inUi && !act.id && act.dataset && act.dataset.a
+      ? Object.entries(act.dataset).map(([k, v]) => `[data-${k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase())}="${CSS.escape(v)}"]`).join('') : null;
     const sel = focusId && typeof act.selectionStart === 'number' ? [act.selectionStart, act.selectionEnd] : null;
     const gw = app.querySelector('.gridwrap');
     const gx = gw ? gw.scrollLeft : null;
@@ -584,6 +595,10 @@
         el.focus({ preventScroll: true });
         if (sel && el.setSelectionRange) try { el.setSelectionRange(sel[0], sel[1]); } catch (_) { /* nič */ }
       }
+    } else if (focusSel) {
+      const bar = document.getElementById('bar');
+      const el = app.querySelector(focusSel) || layer.querySelector(focusSel) || (bar && bar.querySelector(focusSel));
+      if (el) el.focus({ preventScroll: true });
     }
   }
 
@@ -748,7 +763,7 @@
   function draftBanners(d, dr) {
     let out = '';
     if (!d.settings) out += '<div class="banner warn"><div><b>Na odoslanie treba aktualizovať Apps Script klienta</b> (návod v README). Týždeň si môžeš pripraviť aj teraz – ostane uložený v prehliadači.</div></div>';
-    if (dr.stale) out += '<div class="banner warn"><div><b>Klient medzitým zapísal nové výsledky.</b> Návrh sa prepočítal – skontroluj ho a odošli znova.</div></div>';
+    if (dr.stale) out += '<div class="banner warn"><div><b>Tabuľka sa medzitým zmenila</b> (nové výsledky klienta alebo iný cvik). Návrh sa prepočítal – skontroluj ho a odošli znova.</div></div>';
     if (dr.failed && dr.failed.length) {
       const rowsNow = draftRows(client(), d, dr);
       const nameOf = (key) => {
@@ -788,7 +803,7 @@
       const sg = C.suggest({ name: last.e.name, planned: last.e.planned, done: last.e.done, prevMissed: prev ? C.missed(prev.e.name, prev.e.planned, prev.e.done) : false, step: stepFor(d, last.e.name), pct: settingsOf(d).pct / 100 });
       const nw = C.parseWeight(String(sg.fields.weight).split(/\s+a\s+/)[0]);
       const lw = pts[pts.length - 1].kg;
-      const dw = nw && nw.lo && lw ? Math.round((nw.lo - lw) * 100) / 100 : 0;
+      const dw = nw && nw.lo && lw && !(nw.hi > nw.lo && lw >= nw.lo && lw <= nw.hi) ? Math.round((nw.lo - lw) * 100) / 100 : 0;
       const target = /cieľ (\d+×\d+) opak/.exec(sg.reason);
       if (sg.review || sg.rule === 'R0') tip = ['warn', 'skontroluj'];
       else if (dw > 0) tip = ['up', `pridaj +${fmtKg(dw)} kg`];
@@ -811,7 +826,11 @@
   }
   // Odhad objemu plánu: pri rozsahu opakovaní („3x8-10“) počítaj s minulým výkonom (v rozsahu),
   // nie so spodnou hranicou – inak by návrh vyzeral ako pokles.
-  function planVolume(name, f, src) {
+  function planVolume(name, f0, src) {
+    let f = f0;
+    const wp = C.parseWeight(String(f0.weight || ''));
+    const sw = src && C.parseWeight(String(src.done.weight || ''));
+    if (splitParts(name).length === 1 && wp && wp.hi > wp.lo && sw && sw.lo >= wp.lo && sw.lo <= wp.hi) f = { ...f0, weight: String(sw.lo) };
     const p = C.parseSets(f.sets);
     if (splitParts(name).length === 1 && p && p.sets && p.sets.some((x) => x.max > x.min) && src) {
       const ds = C.parseSets(src.done.sets);
@@ -875,7 +894,8 @@
     // zmena váhy oproti minulému výkonu (ako „pridaj / uber“ v mriežke), inak oproti plánu
     const srcW = dRow.src && dRow.src.done.weight ? dRow.src.done.weight : base.weight;
     const wNew = C.parseWeight(String(f.weight).split(/\s+a\s+/)[0]), wOld = C.parseWeight(String(srcW).split(/\s+a\s+/)[0]);
-    const dw = wNew && wOld && wNew.lo && wOld.lo ? wNew.lo - wOld.lo : 0;
+    const inRange = wNew && wOld && wNew.hi > wNew.lo && wOld.lo >= wNew.lo && wOld.lo <= wNew.hi;
+    const dw = wNew && wOld && wNew.lo && wOld.lo && !inRange ? wNew.lo - wOld.lo : 0;
     const lv = dRow.src ? volOf(dRow.e.name, dRow.src.planned, dRow.src.done) : null;
     const nvo = planVolume(dRow.e.name, f, dRow.src);
     const nv = nvo ? nvo.value : 0;
@@ -891,7 +911,7 @@
       <div class="dline">${inp('sets', 'sets', 'Série', '3x10')}${inp('rpe', 'rpe', 'RPE', 'RPE')}</div>
       ${inp('note', 'note', 'Poznámka pre klienta', 'poznámka pre klienta')}
       ${volLine}${why}
-      <span class="dacts">${dRow.st.edited ? `<button class="link" data-a="unedit" data-k="${key}">späť na ${dr.mode === 'copy' ? (dr.edit ? 'plán' : 'kópiu') : 'návrh'}</button>` : ''}<button class="link muted" data-a="skip" data-k="${key}">vynechať</button></span>
+      <span class="dacts">${dRow.st.edited ? `<button class="link" data-a="unedit" data-k="${key}">späť na ${dr.mode === 'copy' ? (dr.edit ? 'plán' : 'kópiu') : 'návrh'}</button>` : ''}${dr.edit && !dRow.borrowed && hasAny(dRow.e.done) ? '' : `<button class="link muted" data-a="skip" data-k="${key}">vynechať</button>`}</span>
     </div></td>`;
   }
 
@@ -912,7 +932,7 @@
     const st = settingsOf(d);
     const head = `<thead><tr><th class="exc">Cvik</th>${cols.map(({ w, wi }) => `<th class="wk ${wi === curIdx ? 'cur' : ''}"><b>T${w.n}</b>${esc(weekRange(w))}${wi === curIdx ? ' · teraz' : wi > curIdx ? ' · naplánovaný' : ''}${!dr && wi === lpIdx && lpUnstarted ? ` <button class="link" data-a="edit-week" data-w="${w.n}">upraviť</button>` : ''}</th>`).join('')}
       ${dr ? `<th class="draft"><div class="draft-head"><b>T${target} · ${dr.edit ? 'úprava' : 'nový'}</b><span>${esc(draftRange)}</span>
-        <div class="seg" role="group" aria-label="Predvyplnenie"><button class="${dr.mode === 'copy' ? 'on' : ''}" data-a="mode" data-m="copy">${dr.edit ? 'Aktuálny plán' : `Kópia T${dr.from}`}</button><button class="${dr.mode === 'suggest' ? 'on' : ''}" data-a="mode" data-m="suggest">${dr.edit ? 'Návrh podľa výkonov' : 'Návrh'}</button></div>
+        <div class="seg" role="group" aria-label="Predvyplnenie"><button class="${dr.mode === 'copy' ? 'on' : ''}" data-a="mode" data-m="copy">${dr.edit ? 'Plán' : `Kópia T${dr.from}`}</button><button class="${dr.mode === 'suggest' ? 'on' : ''}" data-a="mode" data-m="suggest">Návrh</button></div>
         ${dr.mode === 'suggest' ? `<label class="pct">cieľ objemu <select id="dr-pct" data-pct="1">${PCT_OPTIONS.map((v) => `<option value="${v}" ${Number(st.pct) === v ? 'selected' : ''}>+${String(v).replace('.', ',')} %</option>`).join('')}</select></label>` : ''}
       </div></th>` : ''}</tr></thead>`;
     const nCols = cols.length + 1 + (dr ? 1 : 0);
@@ -959,7 +979,8 @@
 
   function barText(c, d, dr) {
     const n = draftChanges(draftRows(c, d, dr), dr);
-    return `${n} ${plural(n, 'zmena', 'zmeny', 'zmien')}`;
+    if (dr.failed && dr.failed.length) return 'ostatné sú v tabuľke';
+    return n ? `${n} ${plural(n, 'zmena', 'zmeny', 'zmien')}` : 'bez zmien';
   }
   function renderBar() {
     let bar = document.getElementById('bar');
@@ -1046,7 +1067,7 @@
       const ps = C.parseSets(String(e.done.sets).split(/\s+a\s+/)[0]);
       const sets = ps && ps.ok ? String(e.planned.sets).split(/\s+a\s+/)[0] : String(e.done.sets).split(/\s+a\s+/)[0];
       const reps = C.topReps(sets);
-      pts.push({ date: day.date || '', block, cur, week: w.n, day: day.n, e, kg, reps, v: C.totalKg(C.volume(e.name, e.planned, e.done)), e1: kg ? C.e1rm(kg, reps) : 0, label: day.date ? formatDate(day.date, false) : 'T' + w.n });
+      pts.push({ date: day.date || '', block, cur, week: w.n, day: day.n, e, kg, reps, v: (volOf(e.name, e.planned, e.done) || {}).value || 0, vu: (volOf(e.name, e.planned, e.done) || {}).unit || 'kg', e1: kg ? C.e1rm(kg, reps) : 0, label: day.date ? formatDate(day.date, false) : 'T' + w.n });
     })));
     if (hist) hist.sheets.forEach((s) => add(s.weeks, s.name, false));
     add(d.weeks, d.sheet, true);
@@ -1064,7 +1085,7 @@
       <div class="tile"><span class="tile-k">Posledne · ${esc(last.label)}</span><span class="tile-v">${last.kg ? esc(fmtKg(last.kg)) + '<small> kg</small>' : '–'}</span><span class="tile-s">${esc(last.e.done.sets === 'Ok' ? 'Ok' : prettySets(last.e.done.sets))}${last.e.done.rpe ? ' · RPE ' + esc(prettyNum(last.e.done.rpe)) : ''}</span></div>
       <div class="tile"><div class="row"><span class="tile-k">Rekord</span>${best ? `<span class="tchip">${esc(best.label)}</span>` : ''}</div><span class="tile-v gtext">${best ? esc(fmtKg(best.kg)) + '<small> kg</small>' : '–'}</span><span class="tile-s">${best && best.reps ? '× ' + best.reps + ' opak.' : ''}</span></div>
       <div class="tile"><div class="row"><span class="tile-k">1RM odhad</span>${cur.length > 1 ? pctChip(cur[cur.length - 1].e1, cur[0].e1) : ''}</div><span class="tile-v">${last.e1 ? Math.round(last.e1) + '<small> kg</small>' : '–'}</span><span class="tile-s">${cur.length > 1 ? 'za blok' : ''}</span></div>
-      <div class="tile"><div class="row"><span class="tile-k">Objem</span>${prev ? pctChip(last.v, prev.v) : ''}</div><span class="tile-v">${last.v ? esc(C.formatVolume(last.v)) + '<small> kg</small>' : '–'}</span><span class="tile-s">${prev && prev.v ? 'oproti minule' : ''}</span></div>
+      <div class="tile"><div class="row"><span class="tile-k">Objem</span>${prev ? pctChip(last.v, prev.v) : ''}</div><span class="tile-v">${last.v ? esc(C.formatVolume(last.v)) + `<small> ${last.vu === 'kg' ? 'kg' : 'opak.'}</small>` : '–'}</span><span class="tile-s">${prev && prev.v ? 'oproti minule' : ''}</span></div>
     </div>` : '';
     const plan = (e) => [e.planned.sets ? prettySets(e.planned.sets) : '', e.planned.weight ? prettyNum(e.planned.weight) + (isNumW(e.planned.weight) ? ' kg' : '') : '', e.planned.rpe ? 'RPE ' + prettyNum(e.planned.rpe) : ''].filter(Boolean).join(' · ');
     const rows = pts.slice().reverse().map((p) => {
@@ -1164,7 +1185,7 @@
       updateDraft((dr, c) => {
         const r = draftRows(c, dataOf(c.id), dr).find((x) => x.key === el.dataset.dk);
         if (!r) return;
-        dr.rows[r.key] = { ...(dr.rows[r.key] || {}), edited: true, fields: { ...r.fields, [el.dataset.f]: el.value } };
+        dr.rows[r.key] = { ...(dr.rows[r.key] || {}), name: r.e.name, edited: true, fields: { ...r.fields, [el.dataset.f]: el.value } };
       });
       el.classList.add('chg');
       const c = client();
@@ -1189,18 +1210,23 @@
 
   // Klik hneď po písaní: blur vyvolá change ešte medzi mousedown a click. Keby sme prekreslili hneď,
   // tlačidlo pod myšou by zmizlo a klik by sa stratil – preto počkáme na dokončenie kliknutia.
-  let pointerDown = false, renderAfterClick = false;
-  document.addEventListener('pointerdown', () => { pointerDown = true; }, true);
+  // Pri dotyku je poradie pointerdown, pointerup, mousedown, change, mouseup, click – preto čakáme
+  // až na click (alebo poistku 700 ms, keď click nepríde, napr. pri potiahnutí).
+  let pointerDown = false, renderAfterClick = false, pointerTimer = null;
   const pointerEnd = () => {
     pointerDown = false;
-    if (renderAfterClick) { renderAfterClick = false; setTimeout(render, 0); }
+    clearTimeout(pointerTimer);
+    if (renderAfterClick) { renderAfterClick = false; render(); }
   };
-  document.addEventListener('pointerup', () => setTimeout(pointerEnd, 0), true);
-  document.addEventListener('pointercancel', pointerEnd, true);
+  const pointerStart = () => { pointerDown = true; clearTimeout(pointerTimer); pointerTimer = setTimeout(pointerEnd, 700); };
+  document.addEventListener('pointerdown', pointerStart, true);
+  document.addEventListener('mousedown', pointerStart, true);
+  document.addEventListener('click', () => setTimeout(pointerEnd, 0), true);
   document.addEventListener('change', (e) => {
     const el = e.target;
     const c = client();
-    if (el.dataset.dk || el.dataset.x) { if (pointerDown) renderAfterClick = true; else render(); }
+    // pri Tab je počas change fokus ešte „nikde“ – prekresli až keď sa presunie na ďalší prvok
+    if (el.dataset.dk || el.dataset.x) { if (pointerDown) renderAfterClick = true; else setTimeout(render, 0); }
     else if (el.dataset.pct != null && c) saveSetting(c, 'progres_percent', Number(el.value));
     else if (el.dataset.step != null && c) saveSetting(c, 'krok:' + el.dataset.step, Number(el.value));
   });
@@ -1295,8 +1321,10 @@
         break;
       }
       case 'unedit': updateDraft((dr) => { const s = dr.rows[t.dataset.k] || {}; dr.rows[t.dataset.k] = { skip: s.skip }; }); render(); break;
-      case 'skip': updateDraft((dr) => { dr.rows[t.dataset.k] = { ...(dr.rows[t.dataset.k] || {}), skip: true }; }); render(); break;
-      case 'unskip': updateDraft((dr) => { dr.rows[t.dataset.k] = { ...(dr.rows[t.dataset.k] || {}), skip: false }; }); render(); break;
+      case 'skip': case 'unskip': updateDraft((dr, cc) => {
+        const r = draftRows(cc, dataOf(cc.id), dr).find((x) => x.key === t.dataset.k);
+        dr.rows[t.dataset.k] = { ...(dr.rows[t.dataset.k] || {}), name: r ? r.e.name : undefined, skip: t.dataset.a === 'skip' };
+      }); render(); break;
       case 'add-extra': {
         const dayN = Number(t.dataset.day);
         let newId = null;
