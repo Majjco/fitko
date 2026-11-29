@@ -160,7 +160,7 @@
     url.searchParams.set('token', state.config.token);
     for (const [k, v] of Object.entries(params || {})) if (v) url.searchParams.set(k, v);
     let res, data;
-    try { res = await fetch(url.toString(), { redirect: 'follow' }); } catch (_) { throw new Error('Bez spojenia – skontroluj internet. Plán je z poslednej návštevy.'); }
+    try { res = await fetch(url.toString(), { redirect: 'follow' }); } catch (_) { throw new Error(state.plan ? 'Bez spojenia – skontroluj internet. Plán je z poslednej návštevy.' : 'Bez spojenia – skontroluj internet a skús znova.'); }
     try { data = await res.json(); } catch (_) { throw new Error('Skript odpovedal chybou – skús znova o chvíľu.'); }
     if (!data.ok) throw new Error(data.error || 'Chyba skriptu');
     return data;
@@ -190,8 +190,8 @@
     if (sheetName) url.searchParams.set('sheet', sheetName);
     else if (gid) url.searchParams.set('gid', gid);
     url.searchParams.set('_', Date.now());
-    const res = await fetch(url.toString());
-    const text = await res.text();
+    let res, text;
+    try { res = await fetch(url.toString()); text = await res.text(); } catch (_) { throw new Error(state.plan ? 'Bez spojenia – skontroluj internet. Plán je z poslednej návštevy.' : 'Bez spojenia – skontroluj internet a skús znova.'); }
     const start = text.indexOf('{');
     const end = text.lastIndexOf('}');
     if (start < 0) throw new Error('Tabuľka nie je zdieľaná pre „každého s odkazom“');
@@ -409,11 +409,12 @@
     const list = allEntries().filter((x) => nameKey(x.name) === target && hasAny(x.done) && x.key < here);
     return list[list.length - 1] || null;
   }
-  // Rekord prvej časti cviku oproti všetkým predošlým zápisom (váha / opakovania / objem – spec 005).
+  // Rekord cviku (pri supersete každej časti zvlášť) oproti všetkým predošlým zápisom
+  // (váha / opakovania / objem – spec 005). Pri supersete má výsledok aj názov časti.
   function recordFor(week, day, ex, fields) {
-    const target = matchKey(splitParts(ex.name)[0]);
     const here = hereKey(week, day);
-    const point = (name, planned, done, pi0) => {
+    const myParts = splitParts(ex.name);
+    const point = (name, planned, done, target, pi0) => {
       const parts = splitParts(name).map(matchKey);
       const pi = pi0 != null ? pi0 : parts.indexOf(target);
       if (pi < 0) return null;
@@ -426,14 +427,16 @@
       const eff = ps && ps.ok ? C.splitValues(planned.sets, n, true)[pi] : sets;
       return { kg, reps: C.topReps(eff), vol: C.setsVolume(eff, kg) };
     };
-    const prev = [];
-    for (const x of allEntries()) {
-      if (x.key >= here || !hasAny(x.done)) continue;
-      const pt = point(x.name, x.planned, x.done);
-      if (pt) prev.push(pt);
+    const entries = allEntries().filter((x) => x.key < here && hasAny(x.done));
+    for (let pi = 0; pi < myParts.length; pi++) {
+      const target = matchKey(myParts[pi]);
+      const prev = entries.map((x) => point(x.name, x.planned, x.done, target)).filter(Boolean);
+      const rec = C.record(prev, point(ex.name, ex.planned, fields, target, pi));
+      if (rec) return myParts.length > 1 ? { ...rec, part: cap(myParts[pi]) } : rec;
     }
-    return C.record(prev, point(ex.name, ex.planned, fields, 0));
+    return null;
   }
+  const recText = (rec) => (rec.part ? `${rec.part} ` : '') + C.recordChip(rec);
   // Doterajší rekord (najvyššia odcvičená váha prvej časti) pred týmto dňom.
   function bestBefore(week, day, ex) {
     const target = nameKey(ex.name);
@@ -509,6 +512,12 @@
     return best;
   }
   const dayDone = (week, day) => day.exercises.length > 0 && day.exercises.every((e) => hasAny(getDone(week, day, e)));
+  // deň uzavretý súhrnom (aj s vynechaným cvikom)
+  const dayFinished = (week, day) => {
+    if (dayDone(week, day)) return true;
+    const s = state.sessions[dayKey(week.n, day.n)];
+    return Boolean((s && s.finishedAt) || String(day.time || '').trim()) && dayStarted(week, day);
+  };
   const dayStarted = (week, day) => day.exercises.some((e) => hasAny(getDone(week, day, e)));
   function lastTrainingDate() {
     let last = null;
@@ -605,10 +614,8 @@
     const exTxt = String(ex.planned.note || '').toLowerCase();
     const p = fromText(exTxt);
     if (p) return p;
-    let m = exTxt.match(/(\d+(?:[.,]\d+)?)\s*(?:min\b|minúty|minút)/);
-    if (m) return Math.round(toNum(m[1]) * 60);
-    m = exTxt.match(/(\d+)\s*(?:s\b|sek|sekúnd)/);
-    if (m) return Number(m[1]);
+    const only = exTxt.match(/^\s*(\d+(?:[.,]\d+)?)\s*(min|minúty|minút|s|sek|sekúnd)\.?\s*$/);
+    if (only) return /^s/.test(only[2]) ? Math.round(toNum(only[1])) : Math.round(toNum(only[1]) * 60);
     const dp = fromText(String(day.note || '').toLowerCase());
     if (dp) return dp;
     const info = planInfo(ex);
@@ -747,7 +754,7 @@
     const te = todayEntry();
     if (te && te.day.exercises.length) {
       const { week, day } = te;
-      const done = dayDone(week, day);
+      const done = dayFinished(week, day);
       const liveStarted = state.live && state.live.key === dayKey(week.n, day.n) && Object.values(state.live.ex).some((x) => x.touched);
       const started = dayStarted(week, day) || liveStarted;
       const count = day.exercises.length;
@@ -847,7 +854,7 @@
       }
       const doneCount = d.exercises.filter((e) => hasAny(getDone(week, d, e))).length;
       const total = d.exercises.length;
-      const allDone = doneCount === total;
+      const allDone = doneCount === total || dayFinished(week, d);
       const C2 = 2 * Math.PI * 14;
       const ringSvg = !allDone && doneCount ? `<svg class="ring" viewBox="0 0 36 36" aria-label="${doneCount} z ${total}"><circle class="bg" cx="18" cy="18" r="14"/><circle class="fg" cx="18" cy="18" r="14" transform="rotate(-90 18 18)" stroke-dasharray="${C2}" stroke-dashoffset="${C2 * (1 - doneCount / total)}"/></svg>` : '';
       const badge = allDone ? '<span class="badge ok">Hotovo</span>' : isToday ? '<span class="badge now">Dnes</span>' : ringSvg;
@@ -1066,7 +1073,7 @@
       ${ctl('kg', 'Váha (kg)', st.cur.kg ? fmtKg(st.cur.kg) : '', 'decimal')}
       <div class="delta" id="kgdelta-${id}">${kgDelta}</div>
       <div class="lbl">RPE</div>
-      <div class="rpe-row">${RPE_VALUES.map((v) => `<button class="${st.rpe === v ? 'on' : ''} ${planRpe && Number(v) >= planRpe[0] && Number(v) <= planRpe[1] ? 'plan' : ''}" data-action="ex-rpe" data-ex="${ex.idx}" data-value="${v}">${esc(v.replace('.', ','))}</button>`).join('')}</div>
+      <div class="rpe-row">${RPE_VALUES.map((v) => `<button class="${String(st.rpe || '').replace(',', '.') === v ? 'on' : ''} ${planRpe && Number(v) >= planRpe[0] && Number(v) <= planRpe[1] ? 'plan' : ''}" data-action="ex-rpe" data-ex="${ex.idx}" data-value="${v}">${esc(v.replace('.', ','))}</button>`).join('')}</div>
       ${st.note || st.noteOpen ? `<textarea class="note" id="note-${id}" data-ex="${ex.idx}" data-live-note="1" rows="1" placeholder="Poznámka pre trénera">${esc(st.note)}</textarea>` : `<button class="quicklink left" data-action="note-open" data-ex="${ex.idx}">+ Poznámka</button>`}
       <button class="btn cta" data-action="ex-save" data-ex="${ex.idx}">${ICON.check}Uložiť cvik</button>
     </div>
@@ -1095,7 +1102,7 @@
     const isSuperset = splitParts(ex.name).length > 1;
     const last = findLast(week, day, ex);
     const canCopy = last && (last.done.sets || last.done.weight);
-    const rpeVals = String(done.rpe || '').split(/\s+a\s+/).map((s) => s.trim());
+    const rpeVals = String(done.rpe || '').split(/\s+a\s+/).map((s) => s.trim().replace(',', '.'));
     return `<div class="card form">
       ${canCopy ? `<button class="btn ghost" data-action="copy-last" data-id="${id}" data-sets="${esc(last.done.sets)}" data-weight="${esc(last.done.weight)}">↺ Ako minule · ${esc([last.done.sets ? prettySets(last.done.sets) : '', last.done.weight ? prettyWeight(last.done.weight) : ''].filter(Boolean).join(' · '))}</button>` : ''}
       <div class="row2">
@@ -1121,7 +1128,7 @@
     const C2 = 2 * Math.PI * 118;
     const ex = day.exercises.find((e) => e.idx === r.exIdx);
     const st = ex && state.live.ex[ex.idx];
-    const nextTxt = st && st.cur ? `Ďalšia séria: <b>${st.cur.kg ? esc(fmtKg(st.cur.kg)) + ' kg × ' : ''}${st.cur.reps}</b>` : '';
+    const nextTxt = st && st.cur && !st.quick ? `Ďalšia séria: <b>${st.cur.kg ? esc(fmtKg(st.cur.kg)) + ' kg × ' : ''}${st.cur.reps}</b>` : '';
     return `<div class="pause ${left === 0 ? 'end' : ''}" role="dialog" aria-label="Pauza"><div><div class="eyebrow">Pauza</div>
       <div class="rring"><svg viewBox="0 0 260 260"><defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--a1)"/><stop offset="1" style="stop-color:var(--a2)"/></linearGradient></defs><circle class="bgc" cx="130" cy="130" r="118"/><circle class="fg" id="rfg" cx="130" cy="130" r="118" stroke-dasharray="${C2}" stroke-dashoffset="${C2 * (1 - left / r.total)}"/></svg>
       <div class="t"><span class="num" id="rleft">${Math.floor(left / 60)}:${pad(left % 60)}</span><span>${left === 0 ? 'poď na to' : 'oddychuj'}</span></div></div>
@@ -1173,7 +1180,7 @@
       const lastVol = last ? C.totalKg(C.volume(ex.name, last.planned, last.done)) : 0;
       const top = weightParts(done.weight)[0] || (C.parseWeight(ex.planned.weight) || {}).lo || 0;
       const rec = hasAny(done) ? recordFor(week, day, ex, done) : null;
-      const pr = rec ? { top, chip: C.recordChip(rec) } : null;
+      const pr = rec ? { top, chip: recText(rec) } : null;
       const ps = C.parseSets(done.sets);
       const pl = C.parseSets(ex.planned.sets);
       const sets = ps && !ps.ok ? ps.sets.length : ps && ps.ok && pl && !pl.ok ? pl.sets.length : 0;
@@ -1386,7 +1393,7 @@
         <div class="sec"><h3>Zápis výsledkov</h3></div>
         <div class="card form">
           <div class="field"><label for="cfg-script">URL Apps Script webovej aplikácie</label><input id="cfg-script" name="script" value="${esc(c.scriptUrl)}" placeholder="https://script.google.com/macros/s/…/exec" inputmode="url"></div>
-          <div class="field"><label for="cfg-token">Heslo (TOKEN zo skriptu)</label><input id="cfg-token" name="token" value="${esc(c.token)}" type="password" placeholder="••••••"><div class="hint">Voliteľné. Bez toho apka funguje, ale tvoje váhy/RPE ostanú len v telefóne. Návod je v README v repozitári.</div></div>
+          <div class="field"><label for="cfg-token">Heslo (TOKEN zo skriptu)</label><input id="cfg-token" name="token" value="${esc(c.token)}" type="password" placeholder="••••••"><div class="hint">Povinné, keď je vyplnená URL skriptu. Bez skriptu apka funguje, ale výsledky ostanú len v telefóne.</div></div>
         </div>
         <button class="btn" type="submit">${first ? 'Načítať plán' : 'Uložiť a načítať'}</button>
         ${first ? '' : `<button class="btn ghost" type="button" data-action="copy-setup">Skopírovať odkaz na nastavenie pre iný mobil</button>`}
@@ -1415,7 +1422,7 @@
     if (t.matches('[data-draft]')) t.dataset.dirty = '1';
     if (t.dataset && t.dataset.lastWeight != null) updateDelta(t);
     if (t.id && t.id.startsWith('rpe-')) {
-      const vals = t.value.split(/\s+a\s+/).map((s) => s.trim());
+      const vals = t.value.split(/\s+a\s+/).map((s) => s.trim().replace(',', '.'));
       t.parentElement.querySelectorAll('.chipsel button').forEach((c) => c.classList.toggle('on', vals.includes(c.dataset.value)));
     }
     // ovládače aktuálnej série a poznámka – priamo do rozpracovaného stavu
@@ -1426,11 +1433,12 @@
         if (t.dataset.cur === 'kg') st.cur.kg = v >= 0 ? v : 0;
         else st.cur[t.dataset.cur] = Math.max(0, Math.round(v) || 0);
         st.touched = true;
+        delete st.qd; // rýchly zápis sa nabudúce predvyplní z jednoduchého formulára
         saveLive();
       }
     }
     // rýchly zápis („Iný zápis“, superset): rozpísané hodnoty patria do rozpracovaného tréningu
-    const qm = !t.dataset.liveNote && t.id && t.id.match(/^(sets|weight|rpe|note)-(\d+)-(\d+)-(\d+)$/);
+    const qm = !t.dataset.liveNote && !t.dataset.cur && t.id && t.id.match(/^(sets|weight|rpe|note)-(\d+)-(\d+)-(\d+)$/);
     if (qm && state.view.name === 'workout') {
       const { week, day } = findDay();
       const ex = day && day.exercises.find((x) => x.idx === Number(qm[4]));
@@ -1496,6 +1504,7 @@
   }
   function goEx(idx) {
     state.view.exIdx = idx;
+    if (state.live) { state.live.at = idx; saveLive(); }
     render();
     window.scrollTo(0, 0);
   }
@@ -1579,6 +1588,7 @@
         if (k === 'kg') st.cur.kg = nextKg(ex, st.cur.kg, d);
         else st.cur[k] = Math.max(k === 'sets' ? 1 : 0, (st.cur[k] || 0) + d);
         st.touched = true;
+        delete st.qd;
         saveLive();
         render();
         break;
@@ -1594,7 +1604,7 @@
       case 'ex-rpe': {
         const { st } = curEx(t);
         if (!st) break;
-        st.rpe = st.rpe === t.dataset.value ? '' : t.dataset.value;
+        st.rpe = String(st.rpe || '').replace(',', '.') === t.dataset.value ? '' : t.dataset.value;
         st.touched = true;
         saveLive();
         render();
@@ -1604,13 +1614,13 @@
         const { week, day, ex, st } = curEx(t);
         if (!st) break;
         if (!(st.cur.sets > 0 && st.cur.reps > 0)) { toast('Zadaj počet sérií a opakovaní'); break; }
-        if (Date.now() < saveLock) break; // dvojité ťuknutie by uložilo aj ďalší cvik
-        saveLock = Date.now() + 800;
+        if (performance.now() < saveLock) break; // dvojité ťuknutie by uložilo aj ďalší cvik
+        saveLock = performance.now() + 800;
         const fields = composeFields(ex, st);
         const rec = recordFor(week, day, ex, fields);
         startSession(week, day);
         saveExercise(week, day, ex, fields);
-        if (rec) toast(`Nový rekord: ${C.recordChip(rec)} 🏆`);
+        if (rec) toast(`Nový rekord: ${recText(rec)} 🏆`);
         delete state.live.ex[ex.idx];
         if (state.live.rest && state.live.rest.exIdx === ex.idx) state.live.rest = null;
         saveLive();
@@ -1639,7 +1649,7 @@
         const uniform = ps && !ps.ok && ps.sets.every((x) => x.min === ps.sets[0].min);
         if (planInfo(ex) && uniform) {
           st.cur = { sets: ps.sets.length, reps: ps.sets[0].min, kg: kg || 0 };
-          st.rpe = String(done.rpe || '');
+          st.rpe = String(done.rpe || '').replace(',', '.');
           st.note = done.note || '';
           st.quick = false;
         } else st.quick = true;
@@ -1663,10 +1673,10 @@
       case 'rpe': {
         const input = document.getElementById(t.dataset.target);
         const v = t.dataset.value;
-        let vals = input.value.split(/\s+a\s+/).map((s) => s.trim()).filter(Boolean);
+        let vals = input.value.split(/\s+a\s+/).map((s) => s.trim().replace(',', '.')).filter(Boolean);
         if (t.dataset.multi === '1') vals = vals[vals.length - 1] === v ? vals.slice(0, -1) : vals.length >= 2 ? [v] : vals.concat(v);
         else vals = vals.length === 1 && vals[0] === v ? [] : [v];
-        input.value = vals.join(' a ');
+        input.value = vals.map((x) => (input.id === 'fin-rpe' ? x : x.replace('.', ','))).join(' a ');
         input.dataset.dirty = '1';
         if (input.type !== 'hidden' || /^rpe-/.test(input.id)) input.dispatchEvent(new Event('input', { bubbles: true }));
         t.parentElement.querySelectorAll('button').forEach((c) => c.classList.toggle('on', vals.includes(c.dataset.value)));
@@ -1679,10 +1689,10 @@
         const val = (k) => document.getElementById(`${k}-${id}`).value.trim();
         const fields = { sets: val('sets'), weight: val('weight'), rpe: val('rpe').replace(/(\d)\.(\d)/g, '$1,$2'), note: val('note') };
         if (!hasAny(fields) && !fields.note) { toast('Najprv vyplň aspoň váhu alebo RPE'); return; }
-        if (Date.now() < saveLock) break;
-        saveLock = Date.now() + 800;
+        if (performance.now() < saveLock) break;
+        saveLock = performance.now() + 800;
         const rec = recordFor(week, day, ex, fields);
-        if (rec) setTimeout(() => toast(`Nový rekord: ${C.recordChip(rec)} 🏆`), 50);
+        if (rec) setTimeout(() => toast(`Nový rekord: ${recText(rec)} 🏆`), 50);
         ['sets', 'weight', 'rpe', 'note'].forEach((k) => { delete document.getElementById(`${k}-${id}`).dataset.dirty; });
         startSession(week, day);
         saveExercise(week, day, ex, fields);
@@ -1861,7 +1871,7 @@
   if (state.plan && state.live && state.live.key && (Object.values(state.live.ex || {}).some((x) => x.touched) || (state.live.rest && state.live.rest.until > Date.now()))) {
     const [sheet, w, d] = state.live.key.split('|');
     const wi = state.plan.sheet === sheet ? state.plan.weeks.findIndex((x) => x.n === Number(w)) : -1;
-    if (wi >= 0) state.view = { name: 'workout', weekIdx: wi, dayN: Number(d), exIdx: null };
+    if (wi >= 0) state.view = { name: 'workout', weekIdx: wi, dayN: Number(d), exIdx: state.live.at != null ? state.live.at : null };
   }
   applyTheme(currentTheme(), false);
   importSetupFromHash();
