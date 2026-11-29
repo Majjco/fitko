@@ -384,3 +384,4 @@ body.has-bar .gridwrap { max-height: calc(100dvh - 140px); }
 .gridwrap { max-height: calc(100dvh - 110px); }
 body.has-bar .gridwrap { max-height: calc(100dvh - 190px); }
 .dline input.wt { flex: 0 0 78px; width: 78px; }
+body.has-bar #toast { bottom: calc(var(--safe-bottom) + 160px); }
