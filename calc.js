@@ -393,6 +393,29 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Návrh so zohľadnením okolností (spec 002, R7): po pauze, vynechaných tréningoch, pri bolesti
+  // alebo „na hrane“ sa záťaž nezvyšuje. Cviky na čas sa nemenia.
+  // ctx: { gapDays, missedRecent, note }
+  // ---------------------------------------------------------------------------
+  const PAIN_RE = /bol(í|ia|el|ela|elo|esť|est)|boles|kolen|chrb|kríž|ramen|zápäst|lak[ťt]|zranen|natiahn|pich/i;
+  const EDGE_RE = /na hrane|na doraz|ledva|ťažk|tazk|nezvlád|nestíh/i;
+  function withContext(sg, planned, ctx) {
+    const c = ctx || {};
+    const p = planned || {};
+    const keepPlan = (reason) => ({ ...sg, fields: { ...sg.fields, sets: p.sets || '', weight: p.weight || '' }, rule: 'R7', reason, review: false, alternatives: [] });
+    if (/\d\s*(s|sek|sekúnd|min)\b/i.test(String(p.sets || ''))) return sg.fields.sets === p.sets && sg.fields.weight === p.weight ? sg : keepPlan('Cvik na čas – ponechané');
+    const raises = sg.rule === 'R5' || sg.rule === 'R6';
+    const changed = String(sg.fields.sets) !== String(p.sets || '') || String(sg.fields.weight) !== String(p.weight || '');
+    if (!raises || !changed) return sg;
+    const note = String(c.note || '');
+    if (PAIN_RE.test(note)) return keepPlan(`Bolesť v poznámke („${note.slice(0, 40)}“) – ponechané`);
+    if (EDGE_RE.test(note)) return keepPlan(`Poznámka „${note.slice(0, 40)}“ – ponechané`);
+    if (c.gapDays > 10) return keepPlan(`Cvik ${c.gapDays} dní necvičený – ponechané`);
+    if (c.missedRecent >= 2) return keepPlan(`${c.missedRecent} vynechané tréningy za 2 týždne – ponechané`);
+    return sg;
+  }
+
+  // ---------------------------------------------------------------------------
   // Progres klienta (specs/005-progress-redesign)
   // ---------------------------------------------------------------------------
   // Odhad maxima na 1 opakovanie (Epley): 50 kg × 10 ≈ 66,7 kg
@@ -433,7 +456,7 @@
     splitParts, splitValues, parseSets, parseRpe, parseWeight, hasAny,
     volume, totalKg, missed, suggest, suggestPart, trend,
     formatVolume, formatPct, formatSets, fmtKg,
-    e1rm, topReps, setsVolume, record, recordChip,
+    e1rm, topReps, setsVolume, record, recordChip, withContext,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FitkoCalc = api;

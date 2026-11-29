@@ -6,7 +6,8 @@ const link = (id) => `${BASE}/trener.html#s=${Buffer.from(U(id)).toString('base6
 const OUT = process.argv[2];
 function assert(c, msg) { if (!c) throw new Error('FAIL: ' + msg); console.log('ok -', msg); }
 const iso = (d) => d.toISOString().slice(0, 10);
-const days = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return iso(d); };
+const NOW = new Date('2026-11-21T09:00:00'); // testy majú pevný dátum: T2 odcvičený, T3 naplánovaný
+const days = (n) => { const d = new Date(NOW); d.setDate(d.getDate() - n); return iso(d); };
 
 (async () => {
   const browser = await chromium.launch();
@@ -15,7 +16,7 @@ const days = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return i
   const B = createMock({ title: 'Peter', version: 2 });
   const mocks = { A, B };
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 950 } });
-  const page = await ctx.newPage();
+  const page = await ctx.newPage(); await page.clock.setFixedTime(NOW);
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('dialog', (d) => d.accept());
   await route(page, null, mocks);
@@ -151,7 +152,7 @@ const days = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return i
   // 9b) naplánovaný T3 má len Deň 1 → prázdny Deň 2 sa doplní z T2 (úprava aj nový týždeň)
   {
     const cx = await browser.newContext({ viewport: { width: 1366, height: 950 } });
-    const cp = await cx.newPage();
+    const cp = await cx.newPage(); await cp.clock.setFixedTime(NOW);
     cp.on('pageerror', (e) => errors.push(e.message));
     const H = createMock({ title: 'Hana' });
     const rowOf = (w, d) => { let inW = false; for (const r of H.grid) { const wm = r[0].match(/^WEEK (\d+)/); if (wm) { inW = +wm[1] === w; continue; } if (inW && r[0] === 'DAY ' + d) return r; } return null; };
@@ -192,7 +193,7 @@ const days = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return i
 
   // 10) mobil
   const m = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
-  const mp = await m.newPage();
+  const mp = await m.newPage(); await mp.clock.setFixedTime(NOW);
   mp.on('pageerror', (e) => errors.push(e.message));
   await route(mp, null, { A: createMock({ title: 'Marián' }) });
   await mp.goto(link('A'));
