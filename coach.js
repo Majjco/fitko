@@ -361,14 +361,28 @@
     return Math.max(...d.weeks.map((w) => w.n)) + 1;
   }
 
+  // Dni pre nový / upravovaný týždeň: dni zo zdrojového týždňa; deň, ktorý je v ňom prázdny
+  // (tréner ho ešte nenaplánoval), sa doplní z posledného staršieho týždňa, ktorý ho má.
+  // Doplní sa len deň, ktorého riadok v týždni existuje (inak by ho nebolo kam zapísať).
+  function templateDays(d, wi) {
+    return d.weeks[wi].days.map((day) => {
+      if (day.exercises.length) return { day, tplWi: wi, borrowed: null };
+      for (let k = wi - 1; k >= 0; k--) {
+        const od = d.weeks[k].days.find((x) => x.n === day.n && x.exercises.length);
+        if (od) return { day: od, tplWi: k, borrowed: d.weeks[k].n };
+      }
+      return null;
+    }).filter(Boolean);
+  }
+
   // Návrhy pre cviky zdrojového týždňa (rovnaké pravidlá ako spec 002 – calc.js).
   function draftRows(c, d, dr) {
     const wi = d.weeks.findIndex((w) => w.n === dr.from);
     const pct = settingsOf(d).pct / 100;
     const out = [];
-    for (const day of d.weeks[wi].days) {
+    for (const { day, tplWi, borrowed } of templateDays(d, wi)) {
       for (const e of day.exercises) {
-        const src = hasAny(e.done) ? { planned: e.planned, done: e.done, wi, day: day.n, week: dr.from } : lastBefore(d, e.name, wi, day.n);
+        const src = hasAny(e.done) ? { planned: e.planned, done: e.done, wi: tplWi, day: day.n, week: d.weeks[tplWi].n } : lastBefore(d, e.name, tplWi, day.n);
         const prev = src ? lastBefore(d, e.name, src.wi, src.day) : null;
         const s = C.suggest({
           name: e.name, planned: e.planned, done: src ? src.done : {},
@@ -378,13 +392,13 @@
         const key = `${day.n}|${e.col}`;
         const st = dr.rows[key] || {};
         const fields = st.edited && st.fields ? { ...st.fields } : dr.mode === 'copy' ? { ...e.planned } : { ...s.fields };
-        out.push({ key, day, e, src, s, st, fields, skip: Boolean(st.skip), rowKey: `${day.n}|${nameKey(e.name)}` });
+        out.push({ key, day, e, src, s, st, fields, skip: Boolean(st.skip), borrowed, rowKey: `${day.n}|${nameKey(e.name)}` });
       }
     }
     return out;
   }
   function draftChanges(drows, dr) {
-    return drows.filter((r) => r.skip || !sameFields(r.fields, r.e.planned)).length + (dr.extra || []).filter((x) => x.fields.name.trim()).length;
+    return drows.filter((r) => (r.borrowed ? !r.skip : r.skip || !sameFields(r.fields, r.e.planned))).length + (dr.extra || []).filter((x) => x.fields.name.trim()).length;
   }
   function freeSlot(d, dr, dayN) {
     const w = d.weeks.find((x) => x.n === dr.from);
@@ -419,6 +433,10 @@
       const want = (k, changed) => (retry ? failedKeys.has(k) : changed);
       const send = [];
       for (const r of draftRows(c, d, dr)) {
+        if (r.borrowed) {
+          if (!r.skip && want(r.key, true)) send.push({ key: r.key, day: r.day.n, col: r.e.col, expect: '', fields: { name: r.e.name, sets: r.fields.sets, weight: r.fields.weight, rpe: r.fields.rpe, note: r.fields.note } });
+          continue;
+        }
         if (r.skip) {
           if (want(r.key, true)) send.push({ key: r.key, day: r.day.n, col: r.e.col, expect: r.e.name, fields: { name: '', sets: '', weight: '', rpe: '', note: '' } });
           continue;
@@ -804,9 +822,10 @@
     const lastDone = dRow.src ? C.totalKg(C.volume(dRow.e.name, dRow.src.planned, dRow.src.done)) : 0;
     const nv = C.totalKg(C.volume(dRow.e.name, f, f));
     const volLine = nv ? `<span class="v">objem <b>${esc(C.formatVolume(nv))}</b>${lastDone ? ` <span class="p ${nv > lastDone * 1.005 ? 'up' : nv < lastDone * 0.995 ? 'down' : ''}">${esc(C.formatPct(nv / lastDone - 1))}</span>` : ''}</span>` : '';
-    const why = dRow.st.edited ? '<span class="why">upravené</span>'
-      : dr.mode === 'copy' ? `<span class="why">${dr.edit ? 'aktuálny plán' : `kópia T${dr.from}`}</span>`
-      : `<span class="why ${dRow.s.review ? 'rev' : ''}" title="${esc(dRow.s.reason)}">${dw ? `<span class="d ${dw > 0 ? 'up' : 'down'}">${dw > 0 ? '+' : '−'}${esc(fmtKg(Math.abs(dw)))} kg</span> ` : ''}${esc(shortWhy(dRow, settingsOf(d).pct))}</span>`;
+    const from = dRow.borrowed ? `<span class="why fill">doplnené z T${dRow.borrowed}</span>` : '';
+    const why = from + (dRow.st.edited ? '<span class="why">upravené</span>'
+      : dr.mode === 'copy' ? (dRow.borrowed ? '' : `<span class="why">${dr.edit ? 'aktuálny plán' : `kópia T${dr.from}`}</span>`)
+      : `<span class="why ${dRow.s.review ? 'rev' : ''}" title="${esc(dRow.s.reason)}">${dw ? `<span class="d ${dw > 0 ? 'up' : 'down'}">${dw > 0 ? '+' : '−'}${esc(fmtKg(Math.abs(dw)))} kg</span> ` : ''}${esc(shortWhy(dRow, settingsOf(d).pct))}</span>`);
     const inp = (k, cls, label, ph) => `<input id="${id}-${k}" class="${cls} ${String(f[k] || '') !== String(base[k] || '') ? 'chg' : ''}" data-dk="${key}" data-f="${k}" value="${esc(f[k] || '')}" placeholder="${esc(ph)}" aria-label="${esc(label + ' – ' + nice(dRow.e.name))}" autocomplete="off">`;
     return `<td class="draft"><div class="dcell">
       <div class="dline">${inp('weight', 'wt', 'Váha', 'kg')}<span class="unit">kg</span></div>
