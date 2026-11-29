@@ -555,3 +555,7 @@ body.sheet-open { overflow: hidden; }
 .wo-bar .clock:empty { display: none; }
 .wo-bar .steps { flex: 1; min-width: 0; }
 .wo-bar .clock { margin-left: 0; font-size: 20px; }
+
+/* v25: opravy z testovania */
+html, body { overflow-x: clip; }
+.chipsel { flex-wrap: wrap; overflow: visible; }
