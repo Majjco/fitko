@@ -1363,7 +1363,7 @@
     const hist = state.history[c.id];
     const pts = [];
     const add = (weeks, block, cur) => weeks.forEach((w) => w.days.forEach((day) => day.exercises.forEach((e) => {
-      if (nameKey(e.name) !== k || !hasAny(e.done)) return;
+      if (nameKey(e.name) !== k || !touched(e.done)) return; // aj samotná poznámka klienta
       const wp = C.parseWeight(String(e.done.weight).split(/\s+a\s+/)[0]);
       const kg = wp && wp.lo ? wp.lo : null;
       const ps = C.parseSets(String(e.done.sets).split(/\s+a\s+/)[0]);
