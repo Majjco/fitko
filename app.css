@@ -569,3 +569,7 @@ html, body { overflow-x: clip; }
 .badge.miss { background: rgba(255, 107, 107, .14); color: var(--down); }
 @media (max-width: 380px) { :root[data-theme="matrix"] .weigh .stepper input { font-size: 21px; } }
 @media (max-width: 370px) { :root[data-theme="matrix"] .weigh .stepper input { font-size: 19px; } }
+/* superset v jednoduchom formulári */
+.spart { display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+.spart .sname { font-family: var(--disp); font-weight: 800; font-size: 18px; text-transform: uppercase; color: var(--a1); }
+.spart .rpe-row { margin-top: 0; }

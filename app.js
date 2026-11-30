@@ -12,7 +12,7 @@
   const DAY_LONG = ['Nedeľa', 'Pondelok', 'Utorok', 'Streda', 'Štvrtok', 'Piatok', 'Sobota'];
   const RPE_VALUES = ['6', '7', '7.5', '8', '8.5', '9', '9.5', '10'];
   const HISTORY_TTL = 24 * 60 * 60 * 1000;
-  const APP_VERSION = 29; // zvýš pri každom vydaní spolu s sw.js, version.json a trener.html
+  const APP_VERSION = 30; // zvýš pri každom vydaní spolu s sw.js, version.json a trener.html
   const LS = {
     config: 'fitko.config',
     plan: 'fitko.plan',
@@ -676,6 +676,11 @@
       const moved = Object.entries(live.ex).find(([i, x]) => x && x.name && Number(i) !== ex.idx && nameKey(x.name) === nameKey(ex.name) && !day.exercises.some((q) => q.idx === Number(i) && nameKey(q.name) === nameKey(x.name)));
       if (moved) { delete live.ex[moved[0]]; live.ex[ex.idx] = moved[1]; cur = moved[1]; }
     }
+    // starší rozpracovaný superset (len Iný zápis, nič nezapísané) → nový formulár s +/−
+    if (cur && cur.quick && !cur.parts && !cur.touched && !cur.edit && !cur.qd && superInfo(ex)) {
+      const ss0 = superState(ex, findLast(week, day, ex));
+      cur.parts = ss0.parts; cur.cur = { ...(cur.cur || {}), sets: ss0.sets }; cur.quick = false;
+    }
     if (!cur || !cur.cur || cur.cur.sets == null) {
       const info = planInfo(ex);
       const last = findLast(week, day, ex);
@@ -686,7 +691,8 @@
         reps = lr != null && lr >= info.min && lr <= info.max ? lr : info.min;
       }
       const prevNote = String(getDone(week, day, ex).note || '');
-      live.ex[ex.idx] = { name: ex.name, cur: { sets: info ? info.count : 3, reps, kg: defaultKg(ex, last) }, rpe: '', note: prevNote, noteOpen: Boolean(prevNote), quick: !info, edit: false, touched: false };
+      const sup = !info && superInfo(ex) ? superState(ex, last) : null;
+      live.ex[ex.idx] = { name: ex.name, cur: { sets: sup ? sup.sets : info ? info.count : 3, reps, kg: defaultKg(ex, last) }, parts: sup ? sup.parts : undefined, rpe: '', note: prevNote, noteOpen: Boolean(prevNote), quick: !info && !sup, edit: false, touched: false };
     }
     return live.ex[ex.idx];
   }
@@ -722,7 +728,74 @@
     return mx && mx <= 6 ? 150 : 90; // ťažké nízke opakovania (aj „2x5 + 1x3“) → dlhšia pauza
   }
   // Zápis do tabuľky v doterajšom tvare: „3x10“, váha, RPE.
+  // ----- Superset v jednoduchom formulári (spoločné série, opakovania a váha pre každú časť) -----
+  // Plán „2x~12 BOTH“ platí pre obe časti; váha „30 a 25“ (aj „30-25“) = po častiach.
+  function superInfo(ex) {
+    const parts = splitParts(ex.name);
+    if (parts.length < 2 || parts.length > 3) return null;
+    const n = parts.length;
+    const ss = C.splitValues(ex.planned.sets, n, true).map((x) => C.parseSets(x));
+    if (ss.some((p) => !p || p.ok || !p.sets.length || !p.sets.every((x) => x.min === p.sets[0].min && x.max === p.sets[0].max))) return null;
+    if (ss.some((p) => /^(s|sek|min)\b/i.test(p.extra || ''))) return null; // na čas → Iný zápis
+    let pw = C.splitValues(ex.planned.weight, n, false);
+    if (n === 2 && !pw[1] && /^\d+([.,]\d+)?\s*[-–]\s*\d+([.,]\d+)?$/.test(String(pw[0]).trim())) pw = String(pw[0]).split(/\s*[-–]\s*/);
+    const pr = C.splitValues(ex.planned.rpe, n, true);
+    return {
+      n, count: ss[0].sets.length,
+      parts: parts.map((name, i) => ({ name, min: ss[i].sets[0].min, max: ss[i].sets[0].max, extra: /^(both|obe)$/i.test(ss[i].extra || '') ? '' : ss[i].extra || '', kg: (C.parseWeight(pw[i] || '') || {}).lo || 0, rpe: C.parseRpe(pr[i]) })),
+    };
+  }
+  function superState(ex, last) {
+    const si = superInfo(ex);
+    const lw = last ? C.splitValues(last.done.weight, si.n, false).map((x) => (C.parseWeight(x) || {}).lo || 0) : [];
+    const ls = last ? C.splitValues(last.done.sets, si.n, true).map((x) => C.parseSets(x)) : [];
+    return {
+      sets: si.count,
+      parts: si.parts.map((p, i) => {
+        const lr = ls[i] && !ls[i].ok && ls[i].sets && ls[i].sets[0] ? ls[i].sets[0].min : null;
+        return { reps: lr != null && lr >= p.min && lr <= p.max ? lr : p.min, kg: p.kg || lw[i] || 0, rpe: '' };
+      }),
+    };
+  }
+  function composeSuper(ex, st) {
+    const si = superInfo(ex);
+    const ext = (p) => (p.extra ? (p.extra.startsWith('/') ? p.extra : ' ' + p.extra) : '');
+    const sets = st.parts.map((p, i) => `${st.cur.sets}x${p.reps}${ext(si.parts[i])}`);
+    const kg = st.parts.map((p) => (p.kg > 0 ? fmtKg(p.kg) : ''));
+    const rpe = st.parts.map((p) => String(p.rpe || '').replace('.', ','));
+    const join = (a) => (a.every((x) => x === a[0]) ? a[0] : a.join(' a '));
+    return { sets: join(sets), weight: kg.every((x) => !x) ? '' : kg.map((x) => x || '0').join(' a '), rpe: rpe.every((x) => !x) ? '' : join(rpe.map((x) => x || '–')), note: st.note.trim() };
+  }
+  function renderSuper(week, day, ex, st) {
+    const si = superInfo(ex);
+    const id = `${week.n}-${day.n}-${ex.idx}`;
+    const last = findLast(week, day, ex);
+    const lw = last ? C.splitValues(last.done.weight, si.n, false).map((x) => (C.parseWeight(x) || {}).lo || 0) : [];
+    const ctl = (key, label, val, mode, pi) => `<div class="fld"><div class="lbl">${label}</div><div class="big">
+      <button data-action="cur" data-k="${key}" data-d="-1" data-ex="${ex.idx}" ${pi != null ? `data-p="${pi}"` : ''} aria-label="Menej">−</button>
+      <input id="c${key}${pi != null ? pi : ''}-${id}" inputmode="${mode}" autocomplete="off" value="${esc(val)}" data-cur="${key}" data-ex="${ex.idx}" ${pi != null ? `data-p="${pi}"` : ''} aria-label="${esc(label.replace(/<[^>]+>/g, ''))}">
+      <button data-action="cur" data-k="${key}" data-d="1" data-ex="${ex.idx}" ${pi != null ? `data-p="${pi}"` : ''} aria-label="Viac">+</button></div></div>`;
+    const parts = st.parts.map((p, i) => {
+      const pl = si.parts[i];
+      const range = pl.max > pl.min ? ` <small>${pl.min}–${pl.max}</small>` : '';
+      const kgTxt = p.kgText != null && toNum(p.kgText || '0') === p.kg ? p.kgText : p.kg ? fmtKg(p.kg) : '';
+      const d = lw[i] > 0 && p.kg > 0 ? p.kg - lw[i] : null;
+      return `<div class="spart"><div class="sname">${esc(cap(pl.name))}</div>
+        <div class="ctrl">${ctl('reps', 'Opakovania' + range, p.reps, 'numeric', i)}${ctl('kg', 'Váha (kg)', kgTxt, 'decimal', i)}</div>
+        ${d ? `<div class="delta"><span class="${d > 0 ? 'up' : 'down'}">${d > 0 ? '↑ +' : '↓ −'}${esc(fmtKg(Math.abs(d)))} kg</span></div>` : d === 0 ? '<div class="delta">= ako minule</div>' : ''}
+        <div class="rpe-row">${RPE_VALUES.map((v) => `<button class="${String(p.rpe || '').replace(',', '.') === v ? 'on' : ''} ${pl.rpe && Number(v) >= pl.rpe[0] && Number(v) <= pl.rpe[1] ? 'plan' : ''}" data-action="ex-rpe" data-ex="${ex.idx}" data-p="${i}" data-value="${v}">${esc(v.replace('.', ','))}</button>`).join('')}</div></div>`;
+    }).join('');
+    return `<div class="card logc">
+      ${ctl('sets', 'Série (oba cviky)', st.cur.sets, 'numeric')}
+      ${parts}
+      ${st.note || st.noteOpen ? `<textarea class="note" id="cnote-${id}" data-ex="${ex.idx}" data-live-note="1" rows="1" placeholder="Poznámka pre trénera">${esc(st.note)}</textarea>` : `<button class="quicklink left" data-action="note-open" data-ex="${ex.idx}">+ Poznámka</button>`}
+      <button class="btn cta" data-action="ex-save" data-ex="${ex.idx}">${ICON.check}Uložiť cvik</button>
+    </div>
+    <div class="row2 tools"><button class="btn ghost" data-action="rest-start" data-ex="${ex.idx}">⏱ Pauza ${fmtTime(restSeconds(ex, day))}</button><button class="btn ghost" data-action="ex-quick" data-ex="${ex.idx}">Iný zápis</button></div>`;
+  }
+
   function composeFields(ex, st) {
+    if (st.parts && superInfo(ex)) return composeSuper(ex, st);
     const info = planInfo(ex);
     const extra = info && info.extra ? (info.extra.startsWith('/') ? info.extra : ' ' + info.extra) : '';
     return { sets: `${st.cur.sets}x${st.cur.reps}${extra}`, weight: st.cur.kg > 0 ? fmtKg(st.cur.kg) : '', rpe: String(st.rpe || '').replace('.', ','), note: st.note.trim() };
@@ -1156,6 +1229,7 @@
         ${done.note ? `<span class="muted">„${esc(done.note)}“</span>` : ''}<span class="status ${cls}">${cls === 'ok' ? ICON.check : ''}${esc(txt)}</span>
         <div class="row2"><button class="btn ghost" data-action="ex-edit" data-ex="${ex.idx}">Upraviť</button>${nextIdx != null ? `<button class="btn" data-action="go-ex" data-ex="${nextIdx}">Ďalší cvik</button>` : ''}</div></div>`;
     }
+    if (!st.quick && st.parts && superInfo(ex)) return head + renderSuper(week, day, ex, st);
     if (st.quick || !planInfo(ex)) return head + renderQuick(week, day, ex, done, st);
     return head + renderSimple(week, day, ex, st);
   }
@@ -1221,7 +1295,7 @@
       <div class="field"><textarea id="note-${id}" data-draft rows="1" placeholder="Poznámka pre trénera">${esc(done.note)}</textarea></div>
       <button class="btn cta" data-action="save-ex" data-ex="${ex.idx}" data-id="${id}">${ICON.check}Uložiť cvik</button>
     </div>
-    <div class="row2 tools"><button class="btn ghost" data-action="rest-start" data-ex="${ex.idx}">⏱ Pauza ${fmtTime(restSeconds(ex, day))}</button>${planInfo(ex) ? `<button class="btn ghost" data-action="ex-sets" data-ex="${ex.idx}">Jednoduchý zápis</button>` : ''}</div>`;
+    <div class="row2 tools"><button class="btn ghost" data-action="rest-start" data-ex="${ex.idx}">⏱ Pauza ${fmtTime(restSeconds(ex, day))}</button>${planInfo(ex) || superInfo(ex) ? `<button class="btn ghost" data-action="ex-sets" data-ex="${ex.idx}">Jednoduchý zápis</button>` : ''}</div>`;
   }
 
   // ----- Pauza -----
@@ -1539,7 +1613,10 @@
       const st = state.live.ex[t.dataset.ex];
       if (st) {
         const v = toNum(t.value);
-        if (t.dataset.cur === 'kg') { st.cur.kg = v >= 0 ? v : 0; st.kgText = t.value; }
+        const part = t.dataset.p != null && st.parts ? st.parts[Number(t.dataset.p)] : null;
+        if (part && t.dataset.cur === 'kg') { part.kg = v >= 0 ? v : 0; part.kgText = t.value; }
+        else if (part) part[t.dataset.cur] = Math.max(0, Math.round(v) || 0);
+        else if (t.dataset.cur === 'kg') { st.cur.kg = v >= 0 ? v : 0; st.kgText = t.value; }
         else st.cur[t.dataset.cur] = Math.max(0, Math.round(v) || 0);
         st.touched = true;
         if (st.qd && st.qd.note && !st.note) st.note = st.qd.note;
@@ -1706,7 +1783,10 @@
         const { ex, st } = curEx(t);
         if (!st) break;
         const k = t.dataset.k, d = Number(t.dataset.d);
-        if (k === 'kg') { st.cur.kg = nextKg(ex, st.cur.kg, d); delete st.kgText; }
+        const part = t.dataset.p != null && st.parts ? st.parts[Number(t.dataset.p)] : null;
+        if (part && k === 'kg') { part.kg = nextKg({ name: splitParts(ex.name)[Number(t.dataset.p)] || ex.name }, part.kg, d); delete part.kgText; }
+        else if (part) part[k] = Math.max(0, (part[k] || 0) + d);
+        else if (k === 'kg') { st.cur.kg = nextKg(ex, st.cur.kg, d); delete st.kgText; }
         else st.cur[k] = Math.max(k === 'sets' ? 1 : 0, (st.cur[k] || 0) + d);
         st.touched = true;
         if (st.qd && st.qd.note && !st.note) st.note = st.qd.note;
@@ -1726,7 +1806,8 @@
       case 'ex-rpe': {
         const { st } = curEx(t);
         if (!st) break;
-        st.rpe = String(st.rpe || '').replace(',', '.') === t.dataset.value ? '' : t.dataset.value;
+        if (t.dataset.p != null && st.parts) { const pp = st.parts[Number(t.dataset.p)]; pp.rpe = String(pp.rpe || '').replace(',', '.') === t.dataset.value ? '' : t.dataset.value; }
+        else st.rpe = String(st.rpe || '').replace(',', '.') === t.dataset.value ? '' : t.dataset.value;
         st.touched = true;
         saveLive();
         render();
@@ -1735,8 +1816,9 @@
       case 'ex-save': {
         const { week, day, ex, st } = curEx(t);
         if (!st) break;
-        if (!(st.cur.sets > 0 && st.cur.reps > 0)) { toast('Zadaj počet sérií a opakovaní'); break; }
-        if (st.cur.kg > 500) { toast('Skontroluj váhu – ' + fmtKg(st.cur.kg) + ' kg je veľa'); break; }
+        const isSup = !st.quick && st.parts && superInfo(ex);
+        if (!(st.cur.sets > 0 && (isSup ? st.parts.every((p) => p.reps > 0) : st.cur.reps > 0))) { toast('Zadaj počet sérií a opakovaní'); break; }
+        if ((isSup ? Math.max(...st.parts.map((p) => p.kg)) : st.cur.kg) > 500) { toast('Skontroluj váhu – to je veľa kg'); break; }
         if (performance.now() < saveLock) break; // dvojité ťuknutie by uložilo aj ďalší cvik
         saveLock = performance.now() + 800;
         const fields = composeFields(ex, st);
@@ -1755,14 +1837,30 @@
       case 'ex-quick': {
         const { ex, st } = curEx(t);
         if (st) {
-          if (!st.qd && planInfo(ex)) { const f = composeFields(ex, st); st.qd = { sets: f.sets, weight: f.weight, rpe: f.rpe, note: f.note }; }
+          if (!st.qd && (planInfo(ex) || (st.parts && superInfo(ex)))) { const f = composeFields(ex, st); st.qd = { sets: f.sets, weight: f.weight, rpe: f.rpe, note: f.note }; }
           st.quick = true; saveLive(); render();
         }
         break;
       }
       case 'ex-sets': {
-        const { st } = curEx(t);
+        const { week, day, ex, st } = curEx(t);
         if (!st) break;
+        if (!st.parts && superInfo(ex)) { const ss0 = superState(ex, findLast(week, day, ex)); st.parts = ss0.parts; st.cur.sets = ss0.sets; }
+        if (st.parts && superInfo(ex)) {
+          // späť do formulára supersetu: prevezmi hodnoty z Iného zápisu, ak sa dajú (rovnaké série v každej časti)
+          if (st.qd) {
+            const n = st.parts.length;
+            const ss = C.splitValues(st.qd.sets, n, true).map((x) => C.parseSets(x));
+            if (ss.some((p) => p && !p.ok && p.sets.length && !p.sets.every((x) => x.min === p.sets[0].min))) { toast('Nerovnaké série ulož cez Iný zápis'); break; }
+            const ww = C.splitValues(st.qd.weight, n, false), rr = C.splitValues(st.qd.rpe, n, true);
+            ss.forEach((p, i) => { if (p && !p.ok && p.sets.length) { st.cur.sets = p.sets.length; st.parts[i].reps = p.sets[0].min; } });
+            ww.forEach((w, i) => { const k0 = weightParts(w)[0]; if (k0 > 0) { st.parts[i].kg = k0; delete st.parts[i].kgText; } });
+            rr.forEach((r, i) => { if (r && r !== '–') st.parts[i].rpe = String(r).replace(',', '.'); });
+            if (st.qd.note != null) { st.note = st.qd.note; if (st.note) st.noteOpen = true; }
+          }
+          st.quick = false; saveLive(); render();
+          break;
+        }
         if (st.qd) {
           const ps = C.parseSets(st.qd.sets);
           if (ps && !ps.ok && ps.sets.length && !ps.sets.every((x) => x.min === ps.sets[0].min)) { toast('Nerovnaké série ulož cez Iný zápis'); break; }
@@ -1784,7 +1882,19 @@
         const ps = C.parseSets(done.sets);
         const kg = weightParts(done.weight)[0];
         const uniform = ps && !ps.ok && ps.sets.every((x) => x.min === ps.sets[0].min);
-        if (planInfo(ex) && uniform) {
+        const sup = superInfo(ex);
+        if (sup) {
+          const n = sup.n;
+          const ss = C.splitValues(done.sets, n, true).map((x) => C.parseSets(x));
+          const ok = ss.every((p) => p && !p.ok && p.sets.length && p.sets.every((x) => x.min === p.sets[0].min)) && ss.every((p) => p.sets.length === ss[0].sets.length);
+          if (ok) {
+            const ww = C.splitValues(done.weight, n, false), rr = C.splitValues(done.rpe, n, true);
+            st.cur = { ...st.cur, sets: ss[0].sets.length };
+            st.parts = ss.map((p, i) => ({ reps: p.sets[0].min, kg: weightParts(ww[i])[0] || 0, rpe: String(rr[i] || '').replace(',', '.') }));
+            st.note = done.note || '';
+            st.quick = false;
+          } else st.quick = true;
+        } else if (planInfo(ex) && uniform) {
           st.cur = { sets: ps.sets.length, reps: ps.sets[0].min, kg: kg || 0 };
           st.rpe = String(done.rpe || '').replace(',', '.');
           st.note = done.note || '';
