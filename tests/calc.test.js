@@ -161,6 +161,21 @@ test('superset: každá časť zvlášť, spojené „ a “', () => {
   assert.equal(r.parts.length, 2);
 });
 
+test('superset: váhy „30-25“ = váha pre každý cvik (nie rozsah)', () => {
+  assert.deepEqual(C.splitWeights('30-25', 2), ['30', '25']);
+  assert.deepEqual(C.splitWeights('30 a 25', 2), ['30', '25']);
+  assert.deepEqual(C.splitWeights('30-25', 1), ['30-25']);
+  const r = sug(
+    { sets: '2x~12 BOTH', weight: '30-25', rpe: '9' },
+    { sets: '2x12 a 2x12', weight: '30 a 25', rpe: '8 a 8' },
+    { name: 'PEC DECK FLY + REVERSE PEC DECK FLYES' },
+  );
+  assert.ok(!/32|27\.5-/.test(r.fields.weight), 'žiadny rozsah ' + r.fields.weight);
+  assert.match(r.fields.weight, /^\d+(\.\d+)?-\d+(\.\d+)?$/);
+  const v = C.volume('PEC DECK FLY + REVERSE PEC DECK FLYES', { sets: '2x~12 BOTH', weight: '30-25' }, { sets: '2x12 a 2x12', weight: '' });
+  assert.equal(v[0].value, 720); assert.equal(v[1].value, 600);
+});
+
 test('missed: posledné odcvičenie nezvládnuté', () => {
   assert.equal(C.missed('X', { sets: '3x10' }, { sets: '10, 9, 8', weight: '60' }), true);
   assert.equal(C.missed('X', { sets: '3x10' }, { sets: '3x10', weight: '60', rpe: '8' }), false);

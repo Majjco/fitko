@@ -23,6 +23,15 @@
     return Array.from({ length: n }, (_, i) => parts[i] || '');
   }
 
+  // Váhy supersetu po cvikoch. Tréner píše „30 a 25“ aj „30-25“ (pri dvoch cvikoch = váha pre každý).
+  const PAIR = /^\d+(?:[.,]\d+)?\s*[-–]\s*\d+(?:[.,]\d+)?$/;
+  function splitWeights(str, n) {
+    const vals = splitValues(str, n, false);
+    if (n === 2 && !vals[1] && PAIR.test(String(vals[0]).trim())) return String(vals[0]).trim().split(/\s*[-–]\s*/);
+    return vals;
+  }
+  const isPairWeight = (str, n) => n === 2 && PAIR.test(String(str || '').trim());
+
   /*
    * Série -> { sets: [{ min, max }], extra } | { ok: true } | null
    * „2x10“, „2 × 10“, „3x8-10“, „10, 9, 8“, „10/9/8“, „2x10 + 1x8“, „1x20 BOTH“
@@ -131,7 +140,7 @@
   function volume(name, planned, done) {
     const n = Math.max(1, splitParts(name).length);
     const ds = splitValues(done && done.sets, n, true), dw = splitValues(done && done.weight, n, false);
-    const ps = splitValues(planned && planned.sets, n, true), pw = splitValues(planned && planned.weight, n, false);
+    const ps = splitValues(planned && planned.sets, n, true), pw = splitWeights(planned && planned.weight, n);
     return Array.from({ length: n }, (_, i) => partVolume(ds[i], dw[i], ps[i], pw[i]));
   }
 
@@ -334,25 +343,25 @@
         alternatives: r.alternatives.map((a) => ({ ...a, fields: { sets: a.sets, weight: a.weight } })),
       };
     }
-    const ps = splitValues(planned.sets, n, true), pw = splitValues(planned.weight, n, false), pr = splitValues(planned.rpe, n, true);
+    const ps = splitValues(planned.sets, n, true), pw = splitWeights(planned.weight, n), pr = splitValues(planned.rpe, n, true);
     const ds = splitValues(done.sets, n, true), dw = splitValues(done.weight, n, false), dr = splitValues(done.rpe, n, true);
     const res = parts.map((p, i) => suggestPart({
       plan: { sets: ps[i], weight: pw[i], rpe: pr[i] },
       done: { sets: ds[i], weight: dw[i], rpe: dr[i] },
       prevMissed: ex.prevMissed, step: ex.step, pct: ex.pct,
     }));
-    const joinVals = (vals, orig, origVals) => {
+    const joinVals = (vals, orig, origVals, sep) => {
       if (vals.every((v, i) => v === origVals[i])) return orig || '';
       const trimmed = vals.slice();
       while (trimmed.length > 1 && !trimmed[trimmed.length - 1]) trimmed.pop();
-      return trimmed.join(' a ');
+      return trimmed.join(sep || ' a ');
     };
     const order = ['R0', 'R3', 'R4', 'R1', 'R2', 'R6', 'R5'];
     const rule = res.map((r) => r.rule).sort((a, b) => order.indexOf(a) - order.indexOf(b))[0];
     return {
       fields: {
         sets: joinVals(res.map((r) => r.sets), planned.sets, ps),
-        weight: joinVals(res.map((r) => r.weight), planned.weight, pw),
+        weight: joinVals(res.map((r) => r.weight), planned.weight, pw, isPairWeight(planned.weight, n) ? '-' : ' a '),
         rpe: planned.rpe || '',
         note: planned.note || '',
       },
@@ -455,7 +464,7 @@
   }
 
   const api = {
-    splitParts, splitValues, parseSets, parseRpe, parseWeight, hasAny,
+    splitParts, splitValues, splitWeights, parseSets, parseRpe, parseWeight, hasAny,
     volume, totalKg, missed, suggest, suggestPart, trend,
     formatVolume, formatPct, formatSets, fmtKg,
     e1rm, topReps, setsVolume, record, recordChip, withContext,

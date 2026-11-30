@@ -122,7 +122,7 @@ cviku (váha, objem, rekord), ranná váha a fotky.
   (`10, 9, 8`) cez „Iný zápis“ (voľný text ako doteraz). Superset (2–3 cviky, rovnaké série)
   má rovnaký formulár: spoločné Série a pre každý cvik Opakovania · Váha · RPE, predvyplnené
   plánom trénera (`2x~12 BOTH`, `30-25` → 30 kg a 25 kg); zapíše sa ako `2x12 a 2x11`, `30 a 25`.
-- **US3 – pauza na požiadanie**: tlačidlo „⏱ Pauza“ spustí odpočet (dĺžka z poznámky trénera,
+- **US3 – pauza na požiadanie** *(v32 zrušené – klient ani tréner časovač nechcú)*: tlačidlo „⏱ Pauza“ spustí odpočet (dĺžka z poznámky trénera,
   inak 90 s); už sa nespúšťa automaticky.
 - **Prepínanie cvikov**: očíslované krúžky hore (ťuknutie), **swipe doľava/doprava** a tlačidlá
   „‹ Predošlý / Ďalší ›“ dole. Pásiky ako v Instagram stories neboli zrozumiteľné.
@@ -175,3 +175,5 @@ Rovnaký princíp ako v Progrese (spec 005): čo najmenej textu a sekcií.
   zahodí, inak hodnoty ostanú v telefóne); rozpísané hodnoty idú s cvikom aj pri presune či výmene
   poradia; tvar dát v pamäti sa pri štarte overí; časové limity aj pre načítanie plánu a fotky.
 - v30: superset sa zapisuje rovnakými ovládačmi ± ako jeden cvik (namiesto textového „Iného zápisu“).
+- v31: návrh nového týždňa berie váhu supersetu „30-25“ ako váhu pre každý cvik (nie rozsah); skrytá hláška v paneli už nevytŕča pri spodnom okraji.
+- v32: časovač pauzy odstránený úplne (tlačidlo „⏱ Pauza“, odpočet, vibrácia, zvuk) – zbytočná komplikácia, nepoužíva sa. Pod formulárom ostáva len „Iný zápis“.

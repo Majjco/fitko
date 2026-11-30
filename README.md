@@ -19,8 +19,8 @@ platí len v danom telefóne. Dole tri obrazovky: **Dnes · Týždeň · Progres
 - **Tréning**: hore očíslované krúžky cvikov (ťukni), medzi cvikmi aj **swipe doľava/doprava**
   alebo tlačidlá Predošlý / Ďalší. Pri cviku plán od trénera a minulý výkon pod sebou, tip,
   poznámka trénera. Zápis celého cviku naraz: **Série · Opakovania · Váha** (± predvyplnené plánom),
-  RPE, poznámka → **Uložiť cvik**; zapíše sa ako doteraz (`3x10`, váha, RPE). **⏱ Pauza** spustí
-  odpočet (z poznámky trénera, napr. „pauza 2 min“, inak 90 s) s vibráciou a zvukom. **Osobný rekord**
+  RPE, poznámka → **Uložiť cvik**; zapíše sa ako doteraz (`3x10`, váha, RPE). Časovač pauzy apka nemá
+  (od v32 zámerne odstránený). **Osobný rekord**
   sa ohlási hneď. Rozpracovaný cvik prežije zatvorenie apky. Nerovnaké série (`10, 9, 8`) a supersety
   cez **Iný zápis**.
 - **Súhrn po tréningu**: čas, počet sérií, rekordy, objem pri každom cviku (série × opakovania × kg)
