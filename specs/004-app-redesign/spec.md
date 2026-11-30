@@ -119,7 +119,9 @@ cviku (váha, objem, rekord), ranná váha a fotky.
 - **US2 – zápis cviku naraz (nahrádza zápis po sériách)**: klient nechce zadávať každú sériu
   zvlášť. Cvik sa zapisuje jedným formulárom: **Série · Opakovania · Váha** (ovládače ±,
   predvyplnené plánom alebo minulým výkonom), RPE, poznámka, „Uložiť cvik“. Nerovnaké série
-  (`10, 9, 8`) a supersety cez „Iný zápis“ (voľný text ako doteraz).
+  (`10, 9, 8`) cez „Iný zápis“ (voľný text ako doteraz). Superset (2–3 cviky, rovnaké série)
+  má rovnaký formulár: spoločné Série a pre každý cvik Opakovania · Váha · RPE, predvyplnené
+  plánom trénera (`2x~12 BOTH`, `30-25` → 30 kg a 25 kg); zapíše sa ako `2x12 a 2x11`, `30 a 25`.
 - **US3 – pauza na požiadanie**: tlačidlo „⏱ Pauza“ spustí odpočet (dĺžka z poznámky trénera,
   inak 90 s); už sa nespúšťa automaticky.
 - **Prepínanie cvikov**: očíslované krúžky hore (ťuknutie), **swipe doľava/doprava** a tlačidlá
@@ -172,3 +174,4 @@ Rovnaký princíp ako v Progrese (spec 005): čo najmenej textu a sekcií.
   chybná položka neblokuje ostatné; pruh „Nezapísané“ má „Skúsiť znova“ a „Rozumiem“ (konflikt sa
   zahodí, inak hodnoty ostanú v telefóne); rozpísané hodnoty idú s cvikom aj pri presune či výmene
   poradia; tvar dát v pamäti sa pri štarte overí; časové limity aj pre načítanie plánu a fotky.
+- v30: superset sa zapisuje rovnakými ovládačmi ± ako jeden cvik (namiesto textového „Iného zápisu“).
