@@ -12,7 +12,7 @@
   const DAY_LONG = ['Nedeľa', 'Pondelok', 'Utorok', 'Streda', 'Štvrtok', 'Piatok', 'Sobota'];
   const RPE_VALUES = ['6', '7', '7.5', '8', '8.5', '9', '9.5', '10'];
   const HISTORY_TTL = 24 * 60 * 60 * 1000;
-  const APP_VERSION = 30; // zvýš pri každom vydaní spolu s sw.js, version.json a trener.html
+  const APP_VERSION = 31; // zvýš pri každom vydaní spolu s sw.js, version.json a trener.html
   const LS = {
     config: 'fitko.config',
     plan: 'fitko.plan',
@@ -541,7 +541,7 @@
       if (val == null || !(val > 0)) continue;
       const n = parts.length;
       const sets = C.splitValues(x.done.sets, n, true)[pi];
-      const planned = { sets: C.splitValues(x.planned.sets, n, true)[pi], weight: C.splitValues(x.planned.weight, n, false)[pi], rpe: C.splitValues(x.planned.rpe, n, true)[pi] };
+      const planned = { sets: C.splitValues(x.planned.sets, n, true)[pi], weight: C.splitWeights(x.planned.weight, n)[pi], rpe: C.splitValues(x.planned.rpe, n, true)[pi] };
       const done = { sets, weight: String(val), rpe: C.splitValues(x.done.rpe, n, true)[pi] };
       const ps = C.parseSets(sets);
       const eff = ps && ps.ok ? planned.sets : sets; // „Ok“ = odcvičené podľa plánu
@@ -737,8 +737,7 @@
     const ss = C.splitValues(ex.planned.sets, n, true).map((x) => C.parseSets(x));
     if (ss.some((p) => !p || p.ok || !p.sets.length || !p.sets.every((x) => x.min === p.sets[0].min && x.max === p.sets[0].max))) return null;
     if (ss.some((p) => /^(s|sek|min)\b/i.test(p.extra || ''))) return null; // na čas → Iný zápis
-    let pw = C.splitValues(ex.planned.weight, n, false);
-    if (n === 2 && !pw[1] && /^\d+([.,]\d+)?\s*[-–]\s*\d+([.,]\d+)?$/.test(String(pw[0]).trim())) pw = String(pw[0]).split(/\s*[-–]\s*/);
+    const pw = C.splitWeights(ex.planned.weight, n);
     const pr = C.splitValues(ex.planned.rpe, n, true);
     return {
       n, count: ss[0].sets.length,

@@ -175,3 +175,4 @@ Rovnaký princíp ako v Progrese (spec 005): čo najmenej textu a sekcií.
   zahodí, inak hodnoty ostanú v telefóne); rozpísané hodnoty idú s cvikom aj pri presune či výmene
   poradia; tvar dát v pamäti sa pri štarte overí; časové limity aj pre načítanie plánu a fotky.
 - v30: superset sa zapisuje rovnakými ovládačmi ± ako jeden cvik (namiesto textového „Iného zápisu“).
+- v31: návrh nového týždňa berie váhu supersetu „30-25“ ako váhu pre každý cvik (nie rozsah); skrytá hláška v paneli už nevytŕča pri spodnom okraji.
