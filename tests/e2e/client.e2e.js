@@ -1,4 +1,4 @@
-// Klientska apka v17 (redizajn Volt): Dnes, tréning po sériách, pauza, rekord, rýchly zápis, súhrn.
+// Klientska apka v17 (redizajn Volt): Dnes, tréning po cvikoch, rekord, rýchly zápis, súhrn.
 const { chromium } = require('playwright');
 const { createMock, route } = require('./mock.js');
 const OUT = process.argv[2];
@@ -35,11 +35,7 @@ function assert(c, msg) { if (!c) throw new Error('FAIL: ' + msg); console.log('
   assert(await page.locator('.steps button').count() === 3 && (await page.textContent('.steps')).includes('2'), 'hore očíslované krúžky cvikov');
   const v = (k) => page.inputValue(`.logc input[data-cur=${k}]`);
   assert(await v('sets') === '2' && await v('reps') === '10' && await v('kg') === '50', 'formulár predvyplnený plánom: 2 série × 10 × 50 kg');
-  await page.click('[data-action=rest-start]');
-  await page.waitForSelector('.pause');
-  assert((await page.textContent('.pause')).includes('2:00'), 'pauza na tlačidlo: 2:00 z poznámky trénera');
-  if (OUT) await page.screenshot({ path: `${OUT}/v19-rest.png` });
-  await page.click('[data-action=rest-skip]');
+  assert(await page.locator('[data-action=rest-start], .pause').count() === 0, 'bez časovača pauzy');
   await page.click('.logc [data-action=cur][data-k=kg][data-d="1"]');
   assert(await v('kg') === '52,5', '+ zvýši váhu o 2,5 kg');
   assert((await page.textContent('.logc .delta')).includes('+2,5 kg'), 'porovnanie s minulom pri váhe');
@@ -122,7 +118,7 @@ function assert(c, msg) { if (!c) throw new Error('FAIL: ' + msg); console.log('
   await page.click('[data-action=tab][data-tab=today]');
   await page.click('[data-action=settings]');
   assert(await page.isVisible('[data-action=copy-coach]'), 'nastavenia: odkaz pre trénera');
-  assert((await page.textContent('.app-version')).includes('31'), 'verzia 31');
+  assert((await page.textContent('.app-version')).includes('32'), 'verzia 32');
   // téma Matrix
   await page.click('[data-action=theme][data-theme=matrix]');
   assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'matrix', 'téma Matrix zapnutá');
