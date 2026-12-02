@@ -12,7 +12,7 @@
   const DAY_LONG = ['Nedeľa', 'Pondelok', 'Utorok', 'Streda', 'Štvrtok', 'Piatok', 'Sobota'];
   const RPE_VALUES = ['6', '7', '7.5', '8', '8.5', '9', '9.5', '10'];
   const HISTORY_TTL = 24 * 60 * 60 * 1000;
-  const APP_VERSION = 32; // zvýš pri každom vydaní spolu s sw.js, version.json a trener.html
+  const APP_VERSION = 33; // zvýš pri každom vydaní spolu s sw.js, version.json a trener.html
   const LS = {
     config: 'fitko.config',
     plan: 'fitko.plan',
@@ -676,6 +676,10 @@
       const moved = Object.entries(live.ex).find(([i, x]) => x && x.name && Number(i) !== ex.idx && nameKey(x.name) === nameKey(ex.name) && !day.exercises.some((q) => q.idx === Number(i) && nameKey(q.name) === nameKey(x.name)));
       if (moved) { delete live.ex[moved[0]]; live.ex[ex.idx] = moved[1]; cur = moved[1]; }
     }
+    // tréner medzitým zmenil plán (série, váhu, RPE) a klient ešte nič nemenil → predvyplň nanovo podľa nového plánu
+    const planSig = [ex.planned.sets, ex.planned.weight, ex.planned.rpe].join('|');
+    if (cur && !cur.touched && !cur.edit && !cur.qd && cur.plan !== planSig) { delete live.ex[ex.idx]; cur = null; }
+    if (cur && cur.parts) cur.parts.forEach((p) => { if (p.sets == null) p.sets = (cur.cur && cur.cur.sets) || 1; });
     // starší rozpracovaný superset (len Iný zápis, nič nezapísané) → nový formulár s +/−
     if (cur && cur.quick && !cur.parts && !cur.touched && !cur.edit && !cur.qd && superInfo(ex)) {
       const ss0 = superState(ex, findLast(week, day, ex));
@@ -692,7 +696,7 @@
       }
       const prevNote = String(getDone(week, day, ex).note || '');
       const sup = !info && superInfo(ex) ? superState(ex, last) : null;
-      live.ex[ex.idx] = { name: ex.name, cur: { sets: sup ? sup.sets : info ? info.count : 3, reps, kg: defaultKg(ex, last) }, parts: sup ? sup.parts : undefined, rpe: '', note: prevNote, noteOpen: Boolean(prevNote), quick: !info && !sup, edit: false, touched: false };
+      live.ex[ex.idx] = { name: ex.name, plan: planSig, cur: { sets: sup ? sup.sets : info ? info.count : 3, reps, kg: defaultKg(ex, last) }, parts: sup ? sup.parts : undefined, rpe: '', note: prevNote, noteOpen: Boolean(prevNote), quick: !info && !sup, edit: false, touched: false };
     }
     return live.ex[ex.idx];
   }
@@ -722,8 +726,8 @@
     const pw = C.splitWeights(ex.planned.weight, n);
     const pr = C.splitValues(ex.planned.rpe, n, true);
     return {
-      n, count: ss[0].sets.length,
-      parts: parts.map((name, i) => ({ name, min: ss[i].sets[0].min, max: ss[i].sets[0].max, extra: /^(both|obe)$/i.test(ss[i].extra || '') ? '' : ss[i].extra || '', kg: (C.parseWeight(pw[i] || '') || {}).lo || 0, rpe: C.parseRpe(pr[i]) })),
+      n,
+      parts: parts.map((name, i) => ({ name, count: ss[i].sets.length, min: ss[i].sets[0].min, max: ss[i].sets[0].max, extra: /^(both|obe|\+)$/i.test(ss[i].extra || '') ? '' : ss[i].extra || '', kg: (C.parseWeight(pw[i] || '') || {}).lo || 0, rpe: C.parseRpe(pr[i]) })),
     };
   }
   function superState(ex, last) {
@@ -731,17 +735,17 @@
     const lw = last ? C.splitValues(last.done.weight, si.n, false).map((x) => (C.parseWeight(x) || {}).lo || 0) : [];
     const ls = last ? C.splitValues(last.done.sets, si.n, true).map((x) => C.parseSets(x)) : [];
     return {
-      sets: si.count,
+      sets: si.parts[0].count,
       parts: si.parts.map((p, i) => {
         const lr = ls[i] && !ls[i].ok && ls[i].sets && ls[i].sets[0] ? ls[i].sets[0].min : null;
-        return { reps: lr != null && lr >= p.min && lr <= p.max ? lr : p.min, kg: p.kg || lw[i] || 0, rpe: '' };
+        return { sets: p.count, reps: lr != null && lr >= p.min && lr <= p.max ? lr : p.min, kg: p.kg || lw[i] || 0, rpe: '' };
       }),
     };
   }
   function composeSuper(ex, st) {
     const si = superInfo(ex);
     const ext = (p) => (p.extra ? (p.extra.startsWith('/') ? p.extra : ' ' + p.extra) : '');
-    const sets = st.parts.map((p, i) => `${st.cur.sets}x${p.reps}${ext(si.parts[i])}`);
+    const sets = st.parts.map((p, i) => `${p.sets || st.cur.sets}x${p.reps}${ext(si.parts[i])}`);
     const kg = st.parts.map((p) => (p.kg > 0 ? fmtKg(p.kg) : ''));
     const rpe = st.parts.map((p) => String(p.rpe || '').replace('.', ','));
     const join = (a) => (a.every((x) => x === a[0]) ? a[0] : a.join(' a '));
@@ -762,12 +766,12 @@
       const kgTxt = p.kgText != null && toNum(p.kgText || '0') === p.kg ? p.kgText : p.kg ? fmtKg(p.kg) : '';
       const d = lw[i] > 0 && p.kg > 0 ? p.kg - lw[i] : null;
       return `<div class="spart"><div class="sname">${esc(cap(pl.name))}</div>
-        <div class="ctrl">${ctl('reps', 'Opakovania' + range, p.reps, 'numeric', i)}${ctl('kg', 'Váha (kg)', kgTxt, 'decimal', i)}</div>
+        <div class="ctrl">${ctl('sets', 'Série', p.sets || st.cur.sets, 'numeric', i)}${ctl('reps', 'Opakovania' + range, p.reps, 'numeric', i)}</div>
+        ${ctl('kg', 'Váha (kg)', kgTxt, 'decimal', i)}
         ${d ? `<div class="delta"><span class="${d > 0 ? 'up' : 'down'}">${d > 0 ? '↑ +' : '↓ −'}${esc(fmtKg(Math.abs(d)))} kg</span></div>` : d === 0 ? '<div class="delta">= ako minule</div>' : ''}
         <div class="rpe-row">${RPE_VALUES.map((v) => `<button class="${String(p.rpe || '').replace(',', '.') === v ? 'on' : ''} ${pl.rpe && Number(v) >= pl.rpe[0] && Number(v) <= pl.rpe[1] ? 'plan' : ''}" data-action="ex-rpe" data-ex="${ex.idx}" data-p="${i}" data-value="${v}">${esc(v.replace('.', ','))}</button>`).join('')}</div></div>`;
     }).join('');
     return `<div class="card logc">
-      ${ctl('sets', 'Série (oba cviky)', st.cur.sets, 'numeric')}
       ${parts}
       ${st.note || st.noteOpen ? `<textarea class="note" id="cnote-${id}" data-ex="${ex.idx}" data-live-note="1" rows="1" placeholder="Poznámka pre trénera">${esc(st.note)}</textarea>` : `<button class="quicklink left" data-action="note-open" data-ex="${ex.idx}">+ Poznámka</button>`}
       <button class="btn cta" data-action="ex-save" data-ex="${ex.idx}">${ICON.check}Uložiť cvik</button>
@@ -1713,7 +1717,7 @@
         const k = t.dataset.k, d = Number(t.dataset.d);
         const part = t.dataset.p != null && st.parts ? st.parts[Number(t.dataset.p)] : null;
         if (part && k === 'kg') { part.kg = nextKg({ name: splitParts(ex.name)[Number(t.dataset.p)] || ex.name }, part.kg, d); delete part.kgText; }
-        else if (part) part[k] = Math.max(0, (part[k] || 0) + d);
+        else if (part) part[k] = Math.max(k === 'sets' ? 1 : 0, (part[k] || (k === 'sets' ? st.cur.sets : 0) || 0) + d);
         else if (k === 'kg') { st.cur.kg = nextKg(ex, st.cur.kg, d); delete st.kgText; }
         else st.cur[k] = Math.max(k === 'sets' ? 1 : 0, (st.cur[k] || 0) + d);
         st.touched = true;
@@ -1737,7 +1741,7 @@
         const { week, day, ex, st } = curEx(t);
         if (!st) break;
         const isSup = !st.quick && st.parts && superInfo(ex);
-        if (!(st.cur.sets > 0 && (isSup ? st.parts.every((p) => p.reps > 0) : st.cur.reps > 0))) { toast('Zadaj počet sérií a opakovaní'); break; }
+        if (!(isSup ? st.parts.every((p) => (p.sets || st.cur.sets) > 0 && p.reps > 0) : st.cur.sets > 0 && st.cur.reps > 0)) { toast('Zadaj počet sérií a opakovaní'); break; }
         if ((isSup ? Math.max(...st.parts.map((p) => p.kg)) : st.cur.kg) > 500) { toast('Skontroluj váhu – to je veľa kg'); break; }
         if (performance.now() < saveLock) break; // dvojité ťuknutie by uložilo aj ďalší cvik
         saveLock = performance.now() + 800;
@@ -1770,9 +1774,9 @@
           if (st.qd) {
             const n = st.parts.length;
             const ss = C.splitValues(st.qd.sets, n, true).map((x) => C.parseSets(x));
-            if (ss.some((p) => p && !p.ok && p.sets.length && !p.sets.every((x) => x.min === p.sets[0].min))) { toast('Nerovnaké série ulož cez Iný zápis'); break; }
+            if (ss.some((p) => p && !p.ok && p.sets.length && !p.sets.every((x) => x.min === p.sets[0].min))) { toast('Nerovnaké opakovania ulož cez Iný zápis'); break; }
             const ww = C.splitValues(st.qd.weight, n, false), rr = C.splitValues(st.qd.rpe, n, true);
-            ss.forEach((p, i) => { if (p && !p.ok && p.sets.length) { st.cur.sets = p.sets.length; st.parts[i].reps = p.sets[0].min; } });
+            ss.forEach((p, i) => { if (p && !p.ok && p.sets.length) { st.parts[i].sets = p.sets.length; st.parts[i].reps = p.sets[0].min; } });
             ww.forEach((w, i) => { const k0 = weightParts(w)[0]; if (k0 > 0) { st.parts[i].kg = k0; delete st.parts[i].kgText; } });
             rr.forEach((r, i) => { if (r && r !== '–') st.parts[i].rpe = String(r).replace(',', '.'); });
             if (st.qd.note != null) { st.note = st.qd.note; if (st.note) st.noteOpen = true; }
@@ -1805,11 +1809,11 @@
         if (sup) {
           const n = sup.n;
           const ss = C.splitValues(done.sets, n, true).map((x) => C.parseSets(x));
-          const ok = ss.every((p) => p && !p.ok && p.sets.length && p.sets.every((x) => x.min === p.sets[0].min)) && ss.every((p) => p.sets.length === ss[0].sets.length);
+          const ok = ss.every((p) => p && !p.ok && p.sets.length && p.sets.every((x) => x.min === p.sets[0].min));
           if (ok) {
             const ww = C.splitValues(done.weight, n, false), rr = C.splitValues(done.rpe, n, true);
             st.cur = { ...st.cur, sets: ss[0].sets.length };
-            st.parts = ss.map((p, i) => ({ reps: p.sets[0].min, kg: weightParts(ww[i])[0] || 0, rpe: String(rr[i] || '').replace(',', '.') }));
+            st.parts = ss.map((p, i) => ({ sets: p.sets.length, reps: p.sets[0].min, kg: weightParts(ww[i])[0] || 0, rpe: String(rr[i] || '').replace(',', '.') }));
             st.note = done.note || '';
             st.quick = false;
           } else st.quick = true;
@@ -2017,7 +2021,7 @@
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
-    if (state.view.name === 'workout') { tick(); render(); return; }
+    if (state.view.name === 'workout') { tick(); render(); }
     if (!state.sheetOpen && state.plan && Date.now() - (state.plan.fetchedAt || 0) > 5 * 60 * 1000) refresh(true);
   });
 

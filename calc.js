@@ -18,7 +18,9 @@
   function splitValues(str, n, fill) {
     const s = String(str || '').trim();
     if (n <= 1) return [s];
-    const parts = s ? s.split(/\s+a\s+/i).map((p) => p.trim()) : [];
+    let parts = s ? s.split(/\s+a\s+/i).map((p) => p.trim()) : [];
+    // Tréner oddeľuje cviky supersetu aj „ + “ („2X~9 + 2X~14“, „12 + 6“); „12+“ bez medzery je „12 a viac“.
+    if (parts.length <= 1 && s) { const pp = s.split(/\s+\+\s+/).map((p) => p.trim()); if (pp.length === n) parts = pp; }
     if (parts.length <= 1) return Array.from({ length: n }, (_, i) => (i === 0 || fill ? parts[0] || '' : ''));
     return Array.from({ length: n }, (_, i) => parts[i] || '');
   }
