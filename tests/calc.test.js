@@ -176,6 +176,15 @@ test('superset: váhy „30-25“ = váha pre každý cvik (nie rozsah)', () => 
   assert.equal(v[0].value, 720); assert.equal(v[1].value, 600);
 });
 
+test('superset: tréner oddeľuje cviky aj „ + “', () => {
+  assert.deepEqual(C.splitValues('2X~9 + 2X~14', 2, true), ['2X~9', '2X~14']);
+  assert.deepEqual(C.splitValues('12 + 6', 2, false), ['12', '6']);
+  assert.deepEqual(C.splitValues('57 + 7db', 2, false), ['57', '7db']);
+  assert.deepEqual(C.splitValues('2X~8 + 2X~12+', 2, true), ['2X~8', '2X~12+']);
+  assert.deepEqual(C.splitValues('2x10 + 1x8', 1, true), ['2x10 + 1x8']);
+  assert.deepEqual(C.splitValues('2X~12', 2, true), ['2X~12', '2X~12']);
+});
+
 test('missed: posledné odcvičenie nezvládnuté', () => {
   assert.equal(C.missed('X', { sets: '3x10' }, { sets: '10, 9, 8', weight: '60' }), true);
   assert.equal(C.missed('X', { sets: '3x10' }, { sets: '3x10', weight: '60', rpe: '8' }), false);

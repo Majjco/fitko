@@ -558,3 +558,4 @@ html, body { overflow-x: clip; }
 .spart { display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
 .spart .sname { font-family: var(--disp); font-weight: 800; font-size: 18px; text-transform: uppercase; color: var(--a1); }
 .spart .rpe-row { margin-top: 0; }
+.logc > .spart:first-child { border-top: 0; padding-top: 0; }
