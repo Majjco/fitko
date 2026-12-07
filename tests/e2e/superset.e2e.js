@@ -26,6 +26,7 @@ const grid = (rdl) => [head, row('WEEK 3'), row('DAY 3', '2026-11-25', T3), row(
   await page.addInitScript(() => localStorage.setItem('fitko.config', JSON.stringify({ scriptUrl: 'https://script.google.com/macros/s/TEST/exec', token: 't' })));
   await page.goto('http://localhost:8765/index.html'); await page.waitForSelector('.hero');
   await page.click('.hero [data-action=open-day]'); await page.waitForSelector('.logc');
+  assert(await page.isVisible('.logc textarea.note'), 'pole na poznámku pre trénera je vždy viditeľné');
   assert(await page.inputValue('.logc input[data-cur=kg]') === '22', 'RDL predvyplnené pôvodným plánom 22');
 
   // tréner zmení plán na 32-35, klient apku otvorí znova (formulár nemenil)
@@ -43,9 +44,10 @@ const grid = (rdl) => [head, row('WEEK 3'), row('DAY 3', '2026-11-25', T3), row(
   await page.click('[data-action=cur][data-k=sets][data-p="1"][data-d="1"]');
   await page.click('[data-action=ex-rpe][data-p="0"][data-value="8"]');
   await page.click('[data-action=ex-rpe][data-p="1"][data-value="9.5"]');
+  await page.fill('.logc textarea.note', 'ľavé rameno trochu cítim');
   await page.click('[data-action=ex-save]'); await page.waitForTimeout(300);
   const f = mock.posts.find((p) => p.name === 'SEATED DB OVERHEAD PRESS + DB LATERAL RAISES').fields;
-  assert(f.sets === '2x9 a 3x14' && f.weight === '12 a 6' && f.rpe === '8 a 9,5', 'zápis s rôznymi sériami: ' + JSON.stringify(f));
+  assert(f.sets === '2x9 a 3x14' && f.weight === '12 a 6' && f.rpe === '8 a 9,5' && f.note === 'ľavé rameno trochu cítim', 'zápis s rôznymi sériami a poznámkou: ' + JSON.stringify(f));
   await browser.close();
   assert(errors.length === 0, 'žiadne JS chyby' + (errors.length ? ': ' + errors.join(' | ') : ''));
 })().catch((e) => { console.error(e.message); process.exit(1); });

@@ -12,7 +12,7 @@
   const DAY_LONG = ['Nedeľa', 'Pondelok', 'Utorok', 'Streda', 'Štvrtok', 'Piatok', 'Sobota'];
   const RPE_VALUES = ['6', '7', '7.5', '8', '8.5', '9', '9.5', '10'];
   const HISTORY_TTL = 24 * 60 * 60 * 1000;
-  const APP_VERSION = 33; // zvýš pri každom vydaní spolu s sw.js, version.json a trener.html
+  const APP_VERSION = 34; // zvýš pri každom vydaní spolu s sw.js, version.json a trener.html
   const LS = {
     config: 'fitko.config',
     plan: 'fitko.plan',
@@ -696,7 +696,7 @@
       }
       const prevNote = String(getDone(week, day, ex).note || '');
       const sup = !info && superInfo(ex) ? superState(ex, last) : null;
-      live.ex[ex.idx] = { name: ex.name, plan: planSig, cur: { sets: sup ? sup.sets : info ? info.count : 3, reps, kg: defaultKg(ex, last) }, parts: sup ? sup.parts : undefined, rpe: '', note: prevNote, noteOpen: Boolean(prevNote), quick: !info && !sup, edit: false, touched: false };
+      live.ex[ex.idx] = { name: ex.name, plan: planSig, cur: { sets: sup ? sup.sets : info ? info.count : 3, reps, kg: defaultKg(ex, last) }, parts: sup ? sup.parts : undefined, rpe: '', note: prevNote, quick: !info && !sup, edit: false, touched: false };
     }
     return live.ex[ex.idx];
   }
@@ -773,7 +773,7 @@
     }).join('');
     return `<div class="card logc">
       ${parts}
-      ${st.note || st.noteOpen ? `<textarea class="note" id="cnote-${id}" data-ex="${ex.idx}" data-live-note="1" rows="1" placeholder="Poznámka pre trénera">${esc(st.note)}</textarea>` : `<button class="quicklink left" data-action="note-open" data-ex="${ex.idx}">+ Poznámka</button>`}
+      <textarea class="note" id="cnote-${id}" data-ex="${ex.idx}" data-live-note="1" rows="1" placeholder="Poznámka pre trénera (nepovinné)">${esc(st.note)}</textarea>
       <button class="btn cta" data-action="ex-save" data-ex="${ex.idx}">${ICON.check}Uložiť cvik</button>
     </div>
     <div class="tools"><button class="btn ghost" data-action="ex-quick" data-ex="${ex.idx}">Iný zápis</button></div>`;
@@ -1231,7 +1231,7 @@
       <div class="delta" id="kgdelta-${id}">${kgDelta}</div>
       <div class="lbl">RPE</div>
       <div class="rpe-row">${RPE_VALUES.map((v) => `<button class="${String(st.rpe || '').replace(',', '.') === v ? 'on' : ''} ${planRpe && Number(v) >= planRpe[0] && Number(v) <= planRpe[1] ? 'plan' : ''}" data-action="ex-rpe" data-ex="${ex.idx}" data-value="${v}">${esc(v.replace('.', ','))}</button>`).join('')}</div>
-      ${st.note || st.noteOpen ? `<textarea class="note" id="cnote-${id}" data-ex="${ex.idx}" data-live-note="1" rows="1" placeholder="Poznámka pre trénera">${esc(st.note)}</textarea>` : `<button class="quicklink left" data-action="note-open" data-ex="${ex.idx}">+ Poznámka</button>`}
+      <textarea class="note" id="cnote-${id}" data-ex="${ex.idx}" data-live-note="1" rows="1" placeholder="Poznámka pre trénera (nepovinné)">${esc(st.note)}</textarea>
       <button class="btn cta" data-action="ex-save" data-ex="${ex.idx}">${ICON.check}Uložiť cvik</button>
     </div>
     <div class="tools"><button class="btn ghost" data-action="ex-quick" data-ex="${ex.idx}">Iný zápis</button></div>`;
@@ -1756,7 +1756,6 @@
         afterSave(week, day, ex);
         break;
       }
-      case 'note-open': { const { st } = curEx(t); if (st) { st.noteOpen = true; saveLive(); render(); const n = document.querySelector('[data-live-note]'); if (n) n.focus(); } break; }
       case 'ex-quick': {
         const { ex, st } = curEx(t);
         if (st) {
@@ -1779,7 +1778,7 @@
             ss.forEach((p, i) => { if (p && !p.ok && p.sets.length) { st.parts[i].sets = p.sets.length; st.parts[i].reps = p.sets[0].min; } });
             ww.forEach((w, i) => { const k0 = weightParts(w)[0]; if (k0 > 0) { st.parts[i].kg = k0; delete st.parts[i].kgText; } });
             rr.forEach((r, i) => { if (r && r !== '–') st.parts[i].rpe = String(r).replace(',', '.'); });
-            if (st.qd.note != null) { st.note = st.qd.note; if (st.note) st.noteOpen = true; }
+            if (st.qd.note != null) st.note = st.qd.note;
           }
           st.quick = false; saveLive(); render();
           break;
@@ -1791,7 +1790,7 @@
           const kg = weightParts(st.qd.weight)[0];
           if (kg > 0) st.cur.kg = kg;
           if (st.qd.rpe) st.rpe = String(st.qd.rpe).replace(',', '.');
-          if (st.qd.note != null) { st.note = st.qd.note; if (st.note) st.noteOpen = true; }
+          if (st.qd.note != null) st.note = st.qd.note;
         }
         st.quick = false; saveLive(); render();
         break;

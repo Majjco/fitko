@@ -178,3 +178,5 @@ Rovnaký princíp ako v Progrese (spec 005): čo najmenej textu a sekcií.
 - v31: návrh nového týždňa berie váhu supersetu „30-25“ ako váhu pre každý cvik (nie rozsah); skrytá hláška v paneli už nevytŕča pri spodnom okraji.
 - v32: časovač pauzy odstránený úplne (tlačidlo „⏱ Pauza“, odpočet, vibrácia, zvuk) – zbytočná komplikácia, nepoužíva sa. Pod formulárom ostáva len „Iný zápis“.
 - v33: superset aj s „ + “ medzi cvikmi („2X~9 + 2X~14“, „12 + 6“) má formulár s ±; každý cvik supersetu má vlastné série; nevyplnený formulár sa predvyplní nanovo, keď tréner zmení plán (predtým ostala stará váha).
+
+- **v34:** Pole „Poznámka pre trénera“ je vo formulári cviku (aj supersetu) vždy viditeľné, už nie za odkazom „+ Poznámka“. Zapisuje sa do stĺpca NOTES vo výkone (napr. BE pri 6. cviku).
